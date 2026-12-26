@@ -2,21 +2,23 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.1.3**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.3/ShapeKeySystem-World-v1.1.3.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.1.4**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.4/ShapeKeySystem-World-v1.1.4.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
-**开发版 · DX11 / DX12**　当前 `main` 构建会跟随游戏选择渲染后端。切换游戏的 DirectX 12 选项后重启即可，已有外观和预设可继续使用。GitHub 上的 1.1.3 正式安装包仍需 DX12。[验证范围和日志说明](docs/VALIDATION.md#开发版--dx11)
+**DX11 / DX12**　同一个安装包支持两种渲染模式。插件跟随游戏设置，切换 DirectX 12 选项后请重启游戏。已有外观和预设可继续使用。[验证范围和日志说明](docs/VALIDATION.md#114--dx11)
 
-Development builds support both DirectX 11 and 12. Restart the game after changing the DirectX 12 setting. The published 1.1.3 ZIP still requires DX12.
+Version 1.1.4 supports DirectX 11 and 12 in one package. Restart the game after changing the DirectX 12 setting.
 
-**开发版 · 中文 / English**　单独使用时，点标题栏的地球按钮切换语言。接入支持语言同步的 World Plugin Hub 后，面板与表情镜跟随平台。旧版 Hub 仍可使用插件内的按钮。
+**中文 / English**　单独使用时，点标题栏的地球按钮切换语言。接入支持语言同步的 World Plugin Hub 后，面板与表情镜跟随平台。旧版 Hub 仍可使用插件内的按钮。
 
-In development builds, press **PgDn** and select **English** in the title bar. When World Plugin Hub manages the language, use the Hub switch. The standalone preference is kept separately.
+For standalone use, press **PgDn** and select **English** in the title bar. When World Plugin Hub manages the language, use the Hub switch. The standalone preference is kept separately.
+
+**MHW DLSS 兼容性**　修复 DX12 下等待超分插件启动后反复报 `1414`、同场角色的形态键迟迟不生效的问题。使用 MHW DLSS 0.40.0 时仍可能等待约两分钟。[实测范围](docs/VALIDATION.md)
 
 **网格闪烁修复**　与外观管理器一起使用时，部分外观会在表情更新的瞬间闪动，脸部可能短暂变黑。1.1.3 已修复本次复现的问题，原有模型无需重新导出。[实机验证与离线对照](docs/VALIDATION.md)
 
 **导出初值可调**　保留外观作者设置的初值。即使差分管理器已将某个键设为 1，也能在「表情」页把它调到 0 或小数。再次在差分管理器更改目标值即可接手。
 
-**顶点缓冲兼容**　如果旧版在带形态键的外观上反复显示「部位重试」，日志中出现 `unsupported vertex heap`，请更新至 1.1.3 并保持 DirectX 12 开启。无需为显卡单独配置外观。[测试与适用范围](docs/VALIDATION.md)
+**顶点缓冲兼容**　如果旧版在带形态键的外观上反复显示「部位重试」，日志中出现 `unsupported vertex heap`，请更新至 1.1.4。无需为显卡单独配置外观。[测试与适用范围](docs/VALIDATION.md)
 
 **独立脸模**　克莱尔、隆等使用专用脸的猎人外观也能在脸部 MOD3 上使用形态键。面板区分脸部与头部，左右眼分别校准眨眼。[模型要求](#独立脸模)
 
@@ -30,9 +32,9 @@ In development builds, press **PgDn** and select **English** in the title bar. W
 
 从「捏脸」选择角色、搜索中文键名并试调，再到「键组」组合多个键。还可以设置条件规则、编辑动画、配置驱动、接入面捕和管理预设。详见[面板与预设示例](sdk/组合编辑.md)和[插件接入说明](sdk/接入说明.md)。
 
-适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader。正式版 1.1.3 使用 DX12，当前开发版可用 DX11 或 DX12。
+适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader。支持 DX11 和 DX12。
 
-> **需要配套的外观 MOD。** 1.1.3 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
+> **需要配套的外观 MOD。** 1.1.4 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
 
 <p align="center">
   <img src="docs/images/panel.png" width="69%" alt="形态键面板中选中眼部和左眼闭合键">
@@ -45,8 +47,8 @@ In development builds, press **PgDn** and select **English** in the title bar. W
 
 ### 1. 安装和打开
 
-1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置。使用下方正式包时，在游戏选项中开启 DX12。
-2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.1.3.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
+1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置。形态键插件无需单独设置渲染模式。
+2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.1.4.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 
 | 安装情况 | 打开面板 |
@@ -115,6 +117,8 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 专用脸的自动眨眼按左右眼各自的静止间距换算。文件放在原有脸部路径，例如 `nativePC/pl/f_face/face004/mod/f_face004.mod3`。普通猎人继续使用捏脸校正。原版没有形态键的脸仍由游戏蒙皮，插件可以读取其表情，驱动其他带键部位。表情镜只预览本机可读取的模型。替换脸的发型、接缝和骨骼蒙皮需要外观作者处理。详见[实测范围](docs/VALIDATION.md)。
 
 ## 更新日志
+
+**1.1.4 · 2026-12-26**　新增 DX11 支持和中英文界面，支持 Hub 统一切换语言，改善 MHW DLSS 启动兼容性并修复 1414 重试。
 
 **1.1.3 · 2026-12-24**　修复外观管理器更新表情时部分带键网格闪烁、脸部短暂变黑的问题。
 

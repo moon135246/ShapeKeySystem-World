@@ -13,6 +13,9 @@ SafetyHook、Zydis 合并源码及 Hub SDK 头文件已随仓库提供。常规�
 ```bat
 build.cmd
 tools\test-offline.cmd
+tools\test-language.cmd
+tools\test-dx11.cmd
+tools\test-draw-setup.cmd
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tools\package.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tools\package.ps1 -VerifyOnly
 ```
@@ -23,8 +26,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tools\package.ps1 
 | `build/tests/` | 合成网格测试程序与临时方案 |
 | `发布/nativePC/plugins/` | 合并安装用的文件树，DLL 由本地构建产生 |
 | `发布/SHA256.txt` | 安装文件逐项摘要 |
-| `dist/ShapeKeySystem-World-v1.1.3.zip` | 正式下载包，顶层只有 `nativePC` |
-| `dist/SHA256SUMS-v1.1.3.txt` | 整个 ZIP 的 SHA-256 |
+| `dist/ShapeKeySystem-World-v1.1.4.zip` | 正式下载包，顶层只有 `nativePC` |
+| `dist/SHA256SUMS-v1.1.4.txt` | 整个 ZIP 的 SHA-256 |
 
 `build.cmd --dll-only` 仅编译，不刷新发布目录。正常构建会调用 `tools/package.ps1 -StageOnly`。打包默认使用 `dist`，也可以用 `-OutputDirectory` 指定绝对路径。`-VerifyOnly` 不会重新打包。
 
@@ -39,8 +42,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tools\package.ps1 
 把两个发布附件放在同一目录，在该目录的 PowerShell 运行以下命令。相等时结果为 `True`。
 
 ```powershell
-$zip = 'ShapeKeySystem-World-v1.1.3.zip'
-$expected = (Get-Content -LiteralPath 'SHA256SUMS-v1.1.3.txt' -Raw).Split(' ')[0]
+$zip = 'ShapeKeySystem-World-v1.1.4.zip'
+$expected = (Get-Content -LiteralPath 'SHA256SUMS-v1.1.4.txt' -Raw).Split(' ')[0]
 (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -eq $expected
 ```
 
@@ -48,6 +51,6 @@ $expected = (Get-Content -LiteralPath 'SHA256SUMS-v1.1.3.txt' -Raw).Split(' ')[0
 
 1. 更新 [版本头](../src/版本.hpp) 里的 `SKS_VERSION`。构建会将它传给 Windows 文件资源、运行日志、界面和打包脚本。同步更新 README、使用说明和更新日志中的版本信息。
 2. 从干净的检出目录复跑构建与测试，核对 `发布/` 的说明、许可和摘要。游戏资源、个人配置、二进制和本机回放记录不随 Git 提交。
-3. 给通过验证的提交打 `v1.1.3` 形式的标签。在 GitHub Releases 创建草稿，附上同一版本的安装 ZIP 和 SHA-256 文件。核对附件后公开，再从公开链接下载复核。
+3. 给通过验证的提交打 `v1.1.4` 形式的标签。在 GitHub Releases 创建草稿，附上同一版本的安装 ZIP 和 SHA-256 文件。核对附件后公开，再从公开链接下载复核。
 
 构建问题请附工具版本和第一条错误消息。测试覆盖范围见[验证说明](VALIDATION.md)。
