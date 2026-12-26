@@ -8,6 +8,12 @@ namespace {
 // immediately after the normal draw, including the WorldDiff dissolve branch.
 // Do not replace DrawIndexedInstanced, patch WorldDiff, or touch its setup site.
 constexpr uintptr_t indexed=0x259d740;
+// mhw_dlss (Astera Loader) hashes this whole function before it starts, and stays
+// on "Starting" for good when the bytes differ. Its last step is its own hook on
+// the entry, so a changed entry means the checks are over. The two draw hooks
+// sit further down and are still original then.
+constexpr unsigned char entryBytes[]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xec,0x30,0x48};
+constexpr uint64_t dlssWaitMs=120000;
 constexpr unsigned char beforeBytes[]={0x4c,0x8b,0x81,0x60,0x01,0,0,0x48,0x8b,0x91,0x68,0x01,0,0};
 constexpr unsigned char endBytes[]={0x48,0x83,0xc4,0x30,0x5f,0xc3};
 constexpr unsigned char savedRegs[]={0x48,0x8b,0x5c,0x24,0x40,0x48,0x8b,0x74,0x24,0x48};
@@ -34,6 +40,14 @@ bool relevant(uintptr_t backend,uint64_t mask,Draw& d){
         d.indices=field<D3D12_INDEX_BUFFER_VIEW>(backend,0x88);
         return d.indices.BufferLocation&&(mask&bit(d.indices.BufferLocation));
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+bool waitingForDlss(const unsigned char* draw){
+    static uint64_t since=0;
+    if(!GetModuleHandleW(L"mhw_dlss.dll")||!validBytes(draw,entryBytes,sizeof(entryBytes)))return false;
+    const auto now=GetTickCount64();
+    if(!since)since=now;
+    // DLSS may never arm (unsupported GPU, failed start). Do not hold faces forever.
+    return now-since<dlssWaitMs;
 }
 // The material's VS mapping, not a fixed shader register, identifies CBModel.
 // Model, actor, both index address and draw arguments must all agree.
@@ -143,6 +157,7 @@ SetupResult prepare(){
         return e.type==M::Error::BAD_INLINE_HOOK?100+int(e.inline_hook_error.type):1;
     };
     auto draw=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))+indexed;
+    if(waitingForDlss(draw))return bad(SetupStage::WaitDlss);
     if(!validBytes(draw+0x63,beforeBytes,sizeof(beforeBytes)))return bad(SetupStage::CheckStart);
     if(!validBytes(draw+0xc6,savedRegs,sizeof(savedRegs)))return bad(SetupStage::CheckBody);
     if(!validBytes(draw+0xd0,endBytes,sizeof(endBytes)))return bad(SetupStage::CheckEnd);

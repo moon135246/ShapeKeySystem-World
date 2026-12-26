@@ -12,18 +12,18 @@ struct Bindings {
     std::shared_ptr<DrawUse> use;
     std::atomic<uint64_t> count{},restored{},lastDraw{},submitted{},drawSerial{};
 };
-enum class SetupStage : uint8_t { Idle,CheckStart,CheckBody,CheckEnd,CreateBegin,CreateEnd,CheckLength,EnableEnd,EnableBegin,Ready };
+enum class SetupStage : uint8_t { Idle,WaitDlss,CheckStart,CheckBody,CheckEnd,CreateBegin,CreateEnd,CheckLength,EnableEnd,EnableBegin,Ready };
 struct SetupResult {
     SetupStage stage=SetupStage::Idle;
     int detail=0;
     uint64_t checkUs{},createUs{},enableUs{};
     bool ok()const{return stage==SetupStage::Ready;}
     const char* name()const{
-        constexpr const char* labels[]={"idle","check-start","check-body","check-end","create-begin","create-end","check-length","enable-end","enable-begin","ready"};
+        constexpr const char* labels[]={"idle","wait-dlss","check-start","check-body","check-end","create-begin","create-end","check-length","enable-end","enable-begin","ready"};
         return labels[static_cast<unsigned>(stage)];
     }
     const wchar_t* label()const{
-        constexpr const wchar_t* labels[]={L"等待设备",L"入口兼容检查",L"绘制段兼容检查",L"出口兼容检查",L"创建入口",L"创建出口",L"指令长度检查",L"启用出口",L"启用入口",L"已就绪"};
+        constexpr const wchar_t* labels[]={L"等待设备",L"等待 DLSS 启动",L"入口兼容检查",L"绘制段兼容检查",L"出口兼容检查",L"创建入口",L"创建出口",L"指令长度检查",L"启用出口",L"启用入口",L"已就绪"};
         return labels[static_cast<unsigned>(stage)];
     }
 };
