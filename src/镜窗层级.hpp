@@ -7,6 +7,7 @@ namespace sks::mirror {
 // itself and MHW after reopening. The independent mirror is also owned by
 // MHW. Restore only our relative position, never disable the Hub's barrier.
 struct MirrorOrder {
+    static constexpr auto panelName=L"WorldPluginHub.Panel.v1";
     ULONGLONG next=0;
     static bool matches(HWND h,const wchar_t* expected) noexcept {
         wchar_t name[96]{};
@@ -15,7 +16,6 @@ struct MirrorOrder {
             IsWindowVisible(h)&&!IsIconic(h)&&GetClassNameW(h,name,96)>0&&!wcscmp(name,expected);
     }
     static bool restore(HWND self,HWND game) noexcept {
-        constexpr auto panelName=L"WorldPluginHub.Panel.v1";
         HWND front=GetForegroundWindow();
         if(front!=game&&!matches(front,panelName))return false;
         if(!self||!game||GetWindow(self,GW_OWNER)!=game)return false;
@@ -42,6 +42,25 @@ struct MirrorOrder {
         if(now<next)return;
         next=now+60;
         restore(self,game);
+    }
+};
+
+// World leaves exclusive mode while the panel has focus. A second visible
+// popup can immediately undo the game's own fullscreen restore, even with
+// WS_EX_NOACTIVATE. Read the requested mode, not the temporary window rect.
+struct FullscreenMirror {
+    bool exclusive=false;
+    ULONGLONG nextRead=0;
+    void refresh(const wchar_t* options,ULONGLONG now) noexcept {
+        if(now<nextRead)return;
+        nextRead=now+1000;
+        wchar_t mode[48]{};
+        if(GetPrivateProfileStringW(L"GraphicsOption",L"ScreenMode",L"",mode,48,options))
+            exclusive=!_wcsicmp(mode,L"FullScreen");
+    }
+    bool canShow(HWND front) const noexcept {
+        return !exclusive||MirrorOrder::matches(front,MirrorOrder::panelName)||
+               MirrorOrder::matches(front,L"WorldShapeKeysPanel");
     }
 };
 }

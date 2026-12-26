@@ -27,7 +27,7 @@ struct Frame {
     }
 };
 struct Link {
-    std::atomic<bool> stop=false,lightsWanted=true;
+    std::atomic<bool> stop=false,lightsWanted=true,suspended=false;
     std::atomic<HWND> window=nullptr;
     std::atomic<uint64_t> heartbeat=0;
     std::atomic<std::shared_ptr<const Frame>> latest;

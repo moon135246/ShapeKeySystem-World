@@ -8,6 +8,8 @@
 #include "自动信号.hpp"
 #include "面板方案.hpp"
 #include "表情镜同步.hpp"
+#include "镜窗层级.hpp"
+#include "本机差分读取.hpp"
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
 #include "组合接口.hpp"
@@ -433,6 +435,43 @@ void namesTest(const fs::path& output) {
     check(!camera.resolve(catalog::lookup("shinano","eye_halfclose_R")),"missing phone signal");
     std::cout<<"PASS embedded translations, alias, name overrides, partial file and capture rig\n";
 }
+void mirrorDisplayTest(const fs::path& out){
+    using View=mirror::DiffView;
+    mirror::Outfit::Piece arm;arm.rows=303;arm.bones=98;arm.path="test-arm";
+    View::Binding owner{0x1000,0x2000,true};
+    View::Row row{};row.ready=row.hits=row.original=1;row.index=302;
+    row.meshCount=arm.rows;row.resource=owner.model;row.query=owner.queries+80ull*row.index;
+    strcpy_s(row.path,arm.path.c_str());
+    check(arm.rows<=mirror::rowLimit&&View::matches(row,arm,owner,1),"mirror full LOD table");
+    mirror::Masks mask;mask.observed.set(row.index);mask.hidden.set(row.index);
+    check(!mask.show(302,true)&&mask.show(46,true),"mirror high row not truncated");
+    row.index=303;row.query+=80;
+    check(!View::matches(row,arm,owner,1),"mirror row past piece");
+    row.index=mirror::rowLimit;row.meshCount=arm.rows=row.index+1;row.query=owner.queries+80ull*row.index;
+    check(!View::matches(row,arm,owner,1),"mirror row past capacity");
+    std::cout<<"PASS mirror 303-row piece, high-index visibility and bounds\n";
+    auto config=[&](const char* mode){
+        auto path=out/(std::string("mirror-")+mode+".ini");
+        std::ofstream file(path);
+        file<<"[GraphicsOption]\nScreenMode="<<mode<<"\n[Window]\nPosX=0\n[GraphicsOption]\nScreenMode="<<mode<<"\n";
+        file.close();check(bool(file),"mode fixture");return path;
+    };
+    auto full=config("FullScreen"),borderless=config("Borderless"),window=config("Windowed");
+    mirror::FullscreenMirror policy;
+    policy.refresh((out/L"missing-settings.ini").c_str(),0);
+    check(policy.canShow(nullptr),"missing display preference");
+    policy.refresh(full.c_str(),1000);
+    check(!policy.canShow(nullptr),"no popup during fullscreen handoff");
+    policy.refresh(borderless.c_str(),1100);
+    check(!policy.canShow(nullptr),"throttle preference reads");
+    policy.refresh(borderless.c_str(),2000);
+    check(policy.canShow(nullptr),"borderless mirror remains independent");
+    policy.refresh(config("Fullscreen").c_str(),3000);
+    check(!policy.canShow(nullptr),"mixed case fullscreen");
+    policy.refresh(window.c_str(),4000);
+    check(policy.canShow(nullptr),"windowed mirror remains independent");
+    std::cout<<"PASS fullscreen mirror handoff, borderless and windowed preferences\n";
+}
 void shortcutTest() {
     namespace ui=platform;
     MSG msg{};
@@ -847,7 +886,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        vertexPolicyTest();placeholderTest();
+        mirrorDisplayTest(argv[1]);vertexPolicyTest();placeholderTest();
         sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);

@@ -169,6 +169,7 @@ struct Runtime : Driver {
             reader.release();return;
         }
         auto channel=mirror::active.load();if(!channel)return;
+        if(channel->suspended.load())return;
         try{
             auto invalidate=[&]{channel->latest.store({});reader.lastGood=0;reader.lighting={};};
             if(gpu.broken){invalidate();return;}

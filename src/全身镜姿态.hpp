@@ -5,7 +5,9 @@
 #include <bitset>
 #include "场景光照.hpp"
 namespace sks::mirror {
-constexpr unsigned slots=modelSlots, boneLimit=256, rowLimit=256;
+// MOD3 row indices cover every LOD, including meshes without shape keys.
+// A single piece can have over 300 rows even with fewer than 100 bones.
+constexpr unsigned slots=modelSlots, boneLimit=256, rowLimit=512;
 // Row-vector matrices from MT Framework. Only plain values cross the thread boundary.
 struct Matrix {float a[4][4];};
 // Only stable layout information crosses to the mirror. Slot and ordinal disambiguate

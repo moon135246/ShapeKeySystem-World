@@ -110,7 +110,10 @@ On **Expression** or **Sculpt**, use the [name selector](#interface-language) to
 
 <img src="../docs/images/mirror-en.png" width="330" alt="Face mirror in Free mode with Face selected, scene lighting, and automatic expressions">
 
-Click **Face mirror** and choose **Face**, **Torso**, or **Full**. The mirror camera is independent of the game camera. You can close the Hub panel and keep watching your character, then reopen the Hub to adjust settings.
+Click **Face mirror** and choose **Face**, **Torso**, or **Full**. The mirror camera is independent of the game camera.
+
+- **Fullscreen (development build)** Opening the Hub or standalone panel may temporarily put the game in a window. Hiding the panel also hides the mirror so the game can return to fullscreen. Reopening the panel restores the mirror in the same position with the same camera settings.
+- **Borderless and windowed modes** The mirror can stay open while you play with the panel hidden.
 
 For Mizuki and Shinano, the mirror estimates closure for each eye from blink, smiling-eye, half-closed, and lower-lid movements. It estimates jaw opening from five vowel shapes. These readings range from 0 to 1 and describe the combined movement. For a single manual adjustment, use the key value in the main panel.
 

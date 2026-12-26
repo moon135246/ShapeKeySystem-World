@@ -39,6 +39,8 @@ struct Session {
     bool english=lang::english();
     bool light=skin::appearance.mirrorLight();
     MirrorOrder order;
+    FullscreenMirror visibility;
+    std::filesystem::path options=home.parent_path().parent_path().parent_path()/L"graphics_option.ini";
     int buttonCount()const{return int(std::size(buttons));}
     void scale(float k){camera.scale(k);dirty=true;}
     HFONT normal{},heading{},paperHeading{},numbers{},smallFont{};
@@ -228,11 +230,24 @@ struct Session {
 
     void tick(){
         if(link->stop.load()||!IsWindow(game)){DestroyWindow(hwnd);return;}
+        auto now=GetTickCount64();
+        visibility.refresh(options.c_str(),now);
+        if(!visibility.canShow(GetForegroundWindow())){
+            if(IsWindowVisible(hwnd))ShowWindow(hwnd,SW_HIDE);
+            if(!link->suspended.load()){
+                link->suspended=true;endDrag();hot=-1;showHint=false;
+                displayed.reset();link->latest.store({});dirty=true;
+            }
+            return;
+        }
+        if(link->suspended.load()){
+            link->suspended=false;
+            ShowWindow(hwnd,SW_SHOWNOACTIVATE);redraw();
+        }
         if(IsIconic(game)||!IsWindowVisible(hwnd)){
             if(displayed){displayed.reset();dirty=true;}
             return;
         }
-        auto now=GetTickCount64();
         order.tick(hwnd,game,now);
         present(link->read(now),now);
     }
@@ -451,7 +466,8 @@ struct Session {
         link->window.store(hwnd);
         if(verify)trace<<GetTickCount64()<<" open " SKS_VERSION<<std::endl;
         if(!link->stop.load()&&SetTimer(hwnd,1,16,nullptr)){
-            ShowWindow(hwnd,SW_SHOWNOACTIVATE);redraw();
+            // The panel can already have closed while the thread was starting.
+            link->suspended=true;
             MSG msg{};
             while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
         }else DestroyWindow(hwnd);
