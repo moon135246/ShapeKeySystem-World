@@ -17,7 +17,8 @@ struct CombinePiece {
         if(detailed){
             result.npcPart=e.attachment;
             result.backing=e.backing;result.rows=e.rows;result.indices=e.indices;
-            result.resource=reinterpret_cast<uintptr_t>(e.resource);result.va=e.va;
+            result.resource=e.vertex11?reinterpret_cast<uintptr_t>(e.vertex11):reinterpret_cast<uintptr_t>(e.resource);
+            result.va=e.index11?reinterpret_cast<uintptr_t>(e.index11):e.va;
             result.generation=p.generation;result.size=e.size;
             result.decoded=reinterpret_cast<uintptr_t>(p.model.get());
         }

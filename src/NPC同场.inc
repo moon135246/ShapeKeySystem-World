@@ -21,7 +21,7 @@
             for(unsigned slot=0;slot<5;slot++){
                 auto& s=state.parts[slot];
                 if(state.costume->wear[slot]!=next.wear[slot]){
-                    if(s.ready&&s.active.vb)instance::suspend();
+                    if(s.ready&&s.active.mounted())instance::suspend();
                     s.changed();s.absent=!next.wear[slot].part;npcWatch.wake(now);
                 }else if(s.ready&&s.active.id.part&&!stillEquipped(slot,s.active.id)){
                     s.changed();npcWatch.wake(now);

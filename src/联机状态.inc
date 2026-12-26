@@ -104,6 +104,10 @@
         info->bytes=instance::Views::allocated.load();info->peak=instance::Views::high.load();
         info->budget=instance::Views::limit;info->recycles=instance::Views::recycled.load();
         info->denials=instance::Views::denied.load();
+        if(swap11){
+            info->bytes=instance::dx11::reserved.load();info->peak=instance::dx11::peak.load();
+            info->budget=instance::dx11::limit;info->denials=instance::dx11::denied.load();
+        }
         if(!paused&&subject.actor){
             info->people.push_back(describe(*this,seen.homeSlot,true,now,tick,localFrame.profile.get()));
             for(unsigned k=0;k<visitors.size();++k)if(auto* v=visitors[k].get())

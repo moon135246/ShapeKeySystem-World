@@ -4,6 +4,10 @@
 
 **正式版 1.1.3**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.3/ShapeKeySystem-World-v1.1.3.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
+**开发版 · DX11 / DX12**　当前 `main` 构建会跟随游戏选择渲染后端。切换游戏的 DirectX 12 选项后重启即可，已有外观和预设可继续使用。GitHub 上的 1.1.3 正式安装包仍需 DX12。[验证范围和日志说明](docs/VALIDATION.md#开发版--dx11)
+
+Development builds support both DirectX 11 and 12. Restart the game after changing the DirectX 12 setting. The published 1.1.3 ZIP still requires DX12.
+
 **开发版 · 中文 / English**　单独使用时，点标题栏的地球按钮切换语言。接入支持语言同步的 World Plugin Hub 后，面板与表情镜跟随平台。旧版 Hub 仍可使用插件内的按钮。
 
 In development builds, press **PgDn** and select **English** in the title bar. When World Plugin Hub manages the language, use the Hub switch. The standalone preference is kept separately.
@@ -26,7 +30,7 @@ In development builds, press **PgDn** and select **English** in the title bar. W
 
 从「捏脸」选择角色、搜索中文键名并试调，再到「键组」组合多个键。还可以设置条件规则、编辑动画、配置驱动、接入面捕和管理预设。详见[面板与预设示例](sdk/组合编辑.md)和[插件接入说明](sdk/接入说明.md)。
 
-适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
+适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader。正式版 1.1.3 使用 DX12，当前开发版可用 DX11 或 DX12。
 
 > **需要配套的外观 MOD。** 1.1.3 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
 
@@ -41,7 +45,7 @@ In development builds, press **PgDn** and select **English** in the title bar. W
 
 ### 1. 安装和打开
 
-1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置，在游戏选项中开启 DX12。
+1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置。使用下方正式包时，在游戏选项中开启 DX12。
 2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.1.3.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 

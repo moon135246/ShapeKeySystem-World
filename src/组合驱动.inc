@@ -109,7 +109,7 @@ static void acceptCombos(Driver& d,bool ok){
         for(unsigned i=0;i<5&&ok;++i){
             auto& s=d.parts[i];auto& p=s.active;
             if(!s.ready||p.rows.empty())continue;
-            if(!p.isolated||!p.vb||!p.source||p.rows.size()!=p.routes.size()||
+            if(!p.isolated||!p.writable()||p.rows.size()!=p.routes.size()||
                !d.costume||d.costume->wear[i]!=p.id.attachment||(d.costume->collision&(1u<<i))||
                !stillEquipped(i,p.id))ok=false;
         }

@@ -19,7 +19,7 @@
             // The first real request need not inherit a long preheat backoff.
             if(a.attempts&&a.due>now+40)a.due=now;
         }
-        if(now<a.due||gpu.broken||!gpu.state||!queueCurrent())return false;
+        if(now<a.due||gpu.broken||(!swap11&&!gpu.state)||!queueCurrent())return false;
         const auto start=Clock::now();if(!a.attempts)a.first=now;
         const auto previous=a.last.stage;
         ++a.attempts;
@@ -28,7 +28,7 @@
             if(a.injectFailures){--a.injectFailures;a.last={a.simulate,777};}
             else
 #endif
-            a.last=instance::prepare();
+            a.last=swap11?instance::prepare11():instance::prepare();
         }catch(...){a.last={instance::SetupStage::CreateBegin,-1};}
         a.lastUs=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
         if(a.last.ok()){a.readyAt=now;a.due=0;}

@@ -5,7 +5,9 @@
             auto& local=parts[i];auto& peer=guest.parts[i];
             if(!local.ready||!peer.ready)continue;
             auto& a=local.active;auto& b=peer.active;
-            if(!a.isolated||!b.isolated||!a.source||a.source!=b.source||a.vb==b.vb||
+            const bool privatePair=a.stream11&&b.stream11?a.stream11!=b.stream11&&a.id.vertex11==b.id.vertex11:
+                a.source&&a.source==b.source&&a.vb!=b.vb;
+            if(!a.isolated||!b.isolated||!privatePair||
                !shares(a.id,b.id)||strcmp(a.id.path,b.id.path)||a.rows.size()!=b.rows.size()||
                a.rows.size()!=a.routes.size()||b.rows.size()!=b.routes.size()||b.rows.size()!=b.pairs.size())continue;
             for(size_t k=0;k<b.pairs.size();++k){

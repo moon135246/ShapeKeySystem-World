@@ -6,6 +6,7 @@
 #include "自动信号.hpp"
 #include "顶点缓冲.hpp"
 #include "分人绘制.hpp"
+#include "DX11顶点.hpp"
 #include "实例缓冲.hpp"
 #include "面板方案.hpp"
 #include "组合接口.hpp"

@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "分人绘制.hpp"
+#include "DX11顶点.hpp"
 #include <safetyhook.hpp>
 
 namespace sks::instance {
@@ -51,9 +52,9 @@ bool waitingForDlss(const unsigned char* draw){
 }
 // The material's VS mapping, not a fixed shader register, identifies CBModel.
 // Model, actor, both index address and draw arguments must all agree.
-bool inspect(uintptr_t backend,uintptr_t worker,uintptr_t packet,Draw& d,ID3D12GraphicsCommandList*& list){
+bool inspectOwner(uintptr_t worker,uintptr_t packet,Draw& d){
     __try{
-        if(!worker||!packet||field<uintptr_t>(backend,0x158)!=packet||(field<unsigned char>(packet,0)&31)!=1)return false;
+        if(!worker||!packet||(field<unsigned char>(packet,0)&31)!=1)return false;
         const auto material=field<uintptr_t>(packet,0x20);
         const auto shaders=material?field<uintptr_t>(material,8):0;
         const auto vs=shaders?field<uintptr_t>(shaders,0):0;
@@ -72,8 +73,14 @@ bool inspect(uintptr_t backend,uintptr_t worker,uintptr_t packet,Draw& d,ID3D12G
         d.first=field<unsigned>(packet,0x44);d.count=field<unsigned>(packet,0x40);d.base=field<int>(packet,0x48);
         d.model=field<uintptr_t>(d.owner,0x2a0);if(!d.model)return false;
         d.rows=field<uintptr_t>(d.model,0xc8);d.rowCount=field<unsigned>(d.model,0xd0);
+        return d.rows&&d.rowCount;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+bool inspect(uintptr_t backend,uintptr_t worker,uintptr_t packet,Draw& d,ID3D12GraphicsCommandList*& list){
+    __try{
+        if(field<uintptr_t>(backend,0x158)!=packet||!inspectOwner(worker,packet,d))return false;
         list=field<ID3D12GraphicsCommandList*>(backend,0x20);
-        return list&&d.rows&&d.rowCount;
+        return list!=nullptr;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 bool readStream(uintptr_t backend,const Route& r,Draw& d){
@@ -138,6 +145,7 @@ void after(safetyhook::Context& ctx){
     ++restored;
 }
 }
+#include "DX11绘制.inc"
 SetupResult prepare(){
     if(installed)return {SetupStage::Ready};
     using C=std::chrono::steady_clock;
@@ -183,7 +191,7 @@ void suspend(){
     if(pending.exchange(0))active.store(nullptr);
 }
 void publish(const Routes& next){
-    if(!installed||next.empty()){suspend();return;}
+    if(next.empty()||!(next.front().swap11?dx11::installed11:installed)){suspend();return;}
     auto old=active.load();
     if(!old||*old!=next){
         uint64_t mask=0;
@@ -198,6 +206,6 @@ std::string report(){
         " matched="+std::to_string(draws.load())+" bound="+std::to_string(bound.load())+" restored="+std::to_string(restored.load())+
         " skipped="+std::to_string(skipped.load())+" listDeviceRejected="+std::to_string(rejectedDevice.load())+
         " mhwssLists="+std::to_string(mhwssLists.load())+" otherLists="+std::to_string(otherLists.load());
-    return s;
+    return dx11::installed11?dx11::report11():s;
 }
 }

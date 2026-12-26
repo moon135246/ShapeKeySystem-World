@@ -102,7 +102,33 @@
         }
         return false;
     }
+    // Publish immutable CPU rows together with their actor/slot generation.
+    // DX11 never maps or submits the immediate context from this worker.
+    void commit11(){
+        Driver* previous=nullptr;Slot* last=nullptr;bool validActor=false;
+        for(auto& t:stagedCopies){
+            auto& s=t.slot();auto& p=s.active;auto& row=*t.row;
+            if(t.driver!=previous){
+                previous=t.driver;last=nullptr;
+                validActor=previous->currentFace()&&(previous!=this||frameSeat.current(subject));
+            }
+            if(last!=&s){
+                last=&s;
+                if(!s.ready||s.epoch!=t.epoch||!p.stream11||!p.writable()||!valid(t.index,p))s.changed();
+            }
+            if(!validActor||!s.ready){
+                row.evaluated=false;t.driver->reusable=false;++prunedUpdates;continue;
+            }
+            auto& route=p.routes.at(size_t(&row-p.rows.data()));
+            if(row.scratch==row.mesh->neutral)route.pose11.reset();
+            else route.pose11=std::make_shared<const Bytes>(row.scratch);
+            row.last.swap(row.scratch);row.clearMirrorPose();row.serial=++writes;
+            route.serial11=route.pose11?row.serial:0;
+            route.bindings->submitted.store(row.serial);
+        }
+    }
     void commitGroup(){
+        if(swap11){commit11();return;}
         auto& updates=stagedCopies;
         if(!submitWave(updates,false))return;
         const auto tick=GetTickCount64();

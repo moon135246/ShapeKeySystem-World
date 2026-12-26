@@ -1,6 +1,6 @@
     static bool shares(const Equipped& a,const Equipped& b){
         return a.actor!=b.actor&&a.model&&b.model&&(a.model==b.model||
-            (a.resource&&a.resource==b.resource)||(a.va&&a.va==b.va));
+            (a.vertex11&&a.vertex11==b.vertex11)||(a.resource&&a.resource==b.resource)||(a.va&&a.va==b.va));
     }
     // A peer uses committed automatic bindings, never the panel's in-progress edit,
     // timeline cursor, manual weight or transient preview. The actor's own motion
@@ -9,7 +9,7 @@
         std::array<SlotView,modelSlots> worn{};
         for(unsigned i=0;i<v.parts.size();i++){
             auto& s=v.parts[i];auto& p=s.active;
-            if(s.ready&&p.vb)worn[i]={p.id.path,p.model,true,s.epoch};
+            if(s.ready&&p.mounted())worn[i]={p.id.path,p.model,true,s.epoch};
         }
         if(v.bound&&v.worn==worn&&v.committed==saved&&v.lastControl==controlVersion)return;
         const auto mode=saved->mode.empty()?config.mode:saved->mode;
@@ -156,11 +156,11 @@
             v->nextNpcReport=(!v->npcPoseReady&&v->face.rig.face)?UINT64_MAX:now+(v->nextNpcReport?30000:2500);
         }
         diagnostics(seen,now,gpu.broken?L"渲染重连":nullptr);
-        if(visitorCount!=seen.count||driverCount!=ready||npcCount!=extras||((seen.count||extras||testPrivate)&&now>=nextTrace)){
-            visitorCount=seen.count;driverCount=ready;npcCount=extras;nextTrace=now+(testPrivate?3000:30000);
+        if(visitorCount!=seen.count||driverCount!=ready||npcCount!=extras||((seen.count||extras||testPrivate||swap11)&&now>=nextTrace)){
+            visitorCount=seen.count;driverCount=ready;npcCount=extras;nextTrace=now+(testPrivate?3000:swap11&&now<renderer.readyAt+90000?5000:30000);
             log("peers="+std::to_string(visitorCount)+" keyed="+std::to_string(driverCount)+" routes="+
-                std::to_string(routes.size())+" reserved="+std::to_string(instance::Views::allocated.load())+
-                " peak="+std::to_string(instance::Views::high.load())+" reuse="+std::to_string(instance::Views::recycled.load())+
+                std::to_string(routes.size())+" reserved="+std::to_string(swap11?instance::dx11::reserved.load():instance::Views::allocated.load())+
+                " peak="+std::to_string(swap11?instance::dx11::peak.load():instance::Views::high.load())+" reuse="+std::to_string(instance::Views::recycled.load())+
                 " fenced="+std::to_string(instance::DrawUse::completed.load())+" tracked="+std::to_string(instance::DrawUse::written.load())+
                 " pinned="+std::to_string(instance::DrawUse::blocked.load())+" denied="+std::to_string(instance::Views::denied.load())+
                 " npcs="+std::to_string(extras)+" npc_wakes="+std::to_string(npcWatch.triggered)+" npc_scans="+std::to_string(npcWatch.scans)+" npc_scan_us="+std::to_string(npcWatch.scanUs)+" npc_max_us="+std::to_string(npcWatch.maxUs)+" npc_misses="+std::to_string(npcWatch.misses)+" npc_limit="+std::to_string(npcWatch.overflow)+" stamps="+std::to_string(instance::StampPage::footprint.load())+" "+instance::report());

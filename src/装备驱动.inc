@@ -10,12 +10,15 @@ struct PairStats {
 struct Part {
     Equipped id{};std::shared_ptr<Model> model;
     ComPtr<ID3D12Resource> vb,source;std::vector<Region> rows;
+    std::shared_ptr<instance::dx11::Stream> stream11;
+    bool mounted()const{return vb||stream11;}
     uint64_t poseTag{};
     instance::Routes routes;bool isolated{};
     EmptyQuad emptyQuad{};
     VertexAccess access=VertexAccess::Reject;
     bool privateOnly()const{return access==VertexAccess::SourceOnly;}
     bool writable()const{
+        if(stream11)return isolated&&privateOnly()&&id.vertex11&&id.index11&&!vb&&!source;
         if(!vb||access==VertexAccess::Reject)return false;
         if(!isolated)return !privateOnly()&&vb.Get()==id.resource;
         return source&&source.Get()==id.resource&&source!=vb&&vb->GetGPUVirtualAddress()!=id.va;
@@ -224,7 +227,7 @@ struct Runtime : Driver {
     std::list<Snapshot> recent;
     // Only deduplicate immutable file work within one roster scan. Never carry
     // a result across frames, queue changes or explicit reloads. Every owner
-    // still validates its own live attachment and the actual DX12 bytes.
+    // still validates its own live attachment and the actual GPU bytes.
     struct ScanFile {
         Equipped id;
         fs::path file;
@@ -234,6 +237,7 @@ struct Runtime : Driver {
         bool read{};
         bool matches(const Equipped& e) const{
             return id.attachment.digest==e.attachment.digest&&!strcmp(id.rendered(),e.rendered())&&id.model==e.model&&id.backing==e.backing&&id.resource==e.resource&&id.va==e.va&&
+                id.vertex11==e.vertex11&&id.index11==e.index11&&
                 id.size==e.size&&id.rows==e.rows&&id.indices==e.indices&&!strcmp(id.path,e.path);
         }
     };
@@ -249,7 +253,9 @@ struct Runtime : Driver {
     Retry deviceRetry;
     uint64_t writes=0,frames=0,submits=0,readbacks=0,cpuUs=0,gpuUs=0;
 
+    IDXGISwapChain* swap11{};
     bool queueCurrent(){
+        if(swap11)return swapIdentity11()==swap11;
         return gpu.queue&&queueIdentity()==gpu.queue.Get()&&gpu.device&&SUCCEEDED(gpu.device->GetDeviceRemovedReason());
     }
     bool valid(unsigned i,const Part& p){
@@ -289,14 +295,26 @@ struct Runtime : Driver {
         std::lock_guard guard(panel.lock);panel.health=s;
     }
     bool device(uint64_t now){
-        if(gpu.state&&!gpu.broken&&queueCurrent())return true;
+        if((swap11||gpu.state)&&!gpu.broken&&queueCurrent())return true;
         if(!deviceRetry.ready(now))return false;
         instance::suspend();for(auto& v:visitors)v.reset();npcWatch.clear();
         status(L"渲染重连");
         for(auto& slot:parts){slot.waiting.reset();slot.ready=false;slot.next=0;}
         if(!renderer.last.ok())renderer.warmAt=now+500;
         if(!gpu.reset()){deviceRetry.fail(now);return false;}
+        if(swap11){
+            routes.clear();
+            for(auto& slot:parts)slot.active={};
+        }
         try{
+            auto next=swapIdentity11();
+            if(bool(next)!=bool(swap11))renderer={};
+            swap11=next;
+            if(swap11){
+                ++generation;deviceRetry.clear();
+                log("connected to World 421810 DX11 game swap generation="+std::to_string(generation));
+                return true;
+            }
             gpu.queue.Attach(renderQueue());check(bool(gpu.queue),"queue not ready");
             gpu.open();++generation;deviceRetry.clear();
             log(vertexArchitecture(gpu.device.Get()));
@@ -326,13 +344,19 @@ struct Runtime : Driver {
             return;
         }
         // Never deform the shared face resource in place, even for a solo hunter.
-        const bool isolate=index==faceSlot||actor.isolate[index]||e.placeholder!=0;
+        const bool isolate=swap11||index==faceSlot||actor.isolate[index]||e.placeholder!=0;
         slot.loading=false;slot.absent=false;slot.visibility.seen();
         if(!sameResource(e,slot.attempt)){
             slot.waiting.reset();slot.retry.clear();slot.attempt=e;
             if(old.id.model&&!sameResource(old.id,e)){remember(old);old={};slot.ready=false;}
         }
         if(!slot.retry.ready(now))return;
+        if(slot.ready&&old.stream11){
+            if(auto fault=old.stream11->error.load()){
+                slot.stage="DX11 validation";old={};slot.failed(now,fault,index);
+                slot.next=std::max(slot.next,now+2000);return;
+            }
+        }
         slot.next=now+250;slot.stage="file";
         ScanFile standalone{};ScanFile* shared=nullptr;
         if(inRosterScan)for(auto& f:scanFiles)if(f.matches(e)){shared=&f;break;}
@@ -386,8 +410,28 @@ struct Runtime : Driver {
         }
         // Only a proven equipment channel warrants preparing a faceless NPC.
         // It must pass the same basis, isolated view and geometry checks.
-        if(candidate.model&&(!subject.nonPlayer()||actor.npcPoseReady||
-           (isolate&&std::any_of(candidate.model->meshes.begin(),candidate.model->meshes.end(),combo::hasEquipment)))){
+        const bool keyed=candidate.model&&(!subject.nonPlayer()||actor.npcPoseReady||
+            (isolate&&std::any_of(candidate.model->meshes.begin(),candidate.model->meshes.end(),combo::hasEquipment)));
+        if(keyed&&swap11){
+            slot.stage="DX11 renderer";
+            candidate.access=VertexAccess::SourceOnly;
+            if(waitingForRenderer(slot,candidate,now))return;
+            slot.stage="DX11 geometry";
+            check(e.vertex11&&e.index11&&e.size&&e.indexBytes11,"waiting for DX11 vertex buffer");
+            auto stream=std::make_shared<instance::dx11::Stream>();
+            stream->model=candidate.model;
+            for(auto& mesh:candidate.model->meshes){
+                instance::Route r;
+                check(instance::identify(r,e,index,mesh,0),"ambiguous DX11 instance geometry");
+                r.swap11=swap11;r.bindings=std::make_shared<instance::Bindings>();
+                r.bindings->stream11=stream;r.bindings->offset11=stream->add(mesh);
+                Region row;row.mesh=&mesh;row.last=mesh.neutral;row.basisCRC=crc32(mesh.neutral);
+                row.eyeAndMouth=std::ranges::all_of(legacyMeters(mesh),[](const Key* k){return k!=nullptr;});
+                if(subject.peer())candidate.pairs.emplace_back();
+                candidate.rows.push_back(std::move(row));candidate.routes.push_back(std::move(r));
+            }
+            candidate.stream11=std::move(stream);
+        }else if(keyed){
             slot.stage="retain";
             check(e.resource&&e.va,"waiting for keyed vertex buffer");
             auto& vb=candidate.vb;
@@ -492,7 +536,7 @@ struct Runtime : Driver {
         }
         slot.stage="publish";
         check(valid(index,candidate),"candidate expired");
-        if(candidate.vb){
+        if(candidate.mounted()){
             check(candidate.writable(),"unsafe vertex destination");
             size_t keys=0;
             for(const auto& row:candidate.rows)keys+=row.mesh->keys.size()-1;

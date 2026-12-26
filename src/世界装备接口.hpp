@@ -2,6 +2,7 @@
 #include "模型部位.hpp"
 #include <windows.h>
 #include <d3d12.h>
+#include <d3d11.h>
 #include <cstdint>
 #include <cstring>
 #include <cmath>
@@ -21,6 +22,10 @@ template<class T> T field(uintptr_t base, size_t offset) {
     T x; memcpy(&x,reinterpret_cast<const void*>(base+offset),sizeof x); return x;
 }
 struct Equipped {uintptr_t actor{},part{},backing{};bool empty=false;char path[256]{}; uintptr_t model{}; ID3D12Resource* resource{}; uint64_t va{}; unsigned size{};ActorRef owner{};
+    // Non-owning identities. Acquire references only from the live draw context.
+    ID3D11Buffer* vertex11{};
+    ID3D11Buffer* index11{};
+    unsigned indexBytes11{};
     uintptr_t rows{},indices{},controller{},work{};bool loading{};
     npc::Attachment attachment{};
     uintptr_t placeholder{},placeholderModel{},mountRig{},mountType{};
@@ -169,7 +174,18 @@ inline bool equipped(const ActorRef& owner,unsigned slot, Equipped& out,const np
         auto vb=field<uintptr_t>(res,0x110);
         if(!vb||field<uintptr_t>(vb,0)!=base+0x354d158)return true;
         auto backing=out.backing=field<uintptr_t>(vb,0x60);
-        if(!backing||field<uintptr_t>(backing,0)!=base+0x3539948)return true;
+        if(!backing)return true;
+        if(field<uintptr_t>(backing,0)==base+0x35455a8){
+            auto ib=out.indices?field<uintptr_t>(out.indices,0x60):0;
+            if(!ib||field<uintptr_t>(ib,0)!=base+0x35455f0)return true;
+            auto size=field<unsigned>(backing,0x10);
+            if(!size||size!=field<unsigned>(res,0x100))return true;
+            out.size=size;out.indexBytes11=field<unsigned>(ib,0x10);
+            out.vertex11=field<ID3D11Buffer*>(backing,0x18);
+            out.index11=field<ID3D11Buffer*>(ib,0x18);
+            return true;
+        }
+        if(field<uintptr_t>(backing,0)!=base+0x3539948)return true;
         auto size=field<unsigned>(backing,0x10);
         if(!size||size!=field<unsigned>(res,0x100))return true;
         out.va=field<uint64_t>(backing,0x40);out.size=size;
@@ -181,7 +197,8 @@ inline bool sameResource(const Equipped& a,const Equipped& b){
     return a.placeholder==b.placeholder&&a.placeholderModel==b.placeholderModel&&
            a.mountRig==b.mountRig&&a.mountCount==b.mountCount&&a.mountType==b.mountType&&
            a.owner==b.owner&&a.actor==b.actor&&a.part==b.part&&a.model==b.model&&a.backing==b.backing&&
-           a.controller==b.controller&&a.work==b.work&&a.rows==b.rows&&a.indices==b.indices&&a.resource==b.resource&&a.size==b.size&&a.va==b.va&&!strcmp(a.path,b.path)&&a.attachment==b.attachment;
+           a.controller==b.controller&&a.work==b.work&&a.rows==b.rows&&a.indices==b.indices&&a.resource==b.resource&&
+           a.vertex11==b.vertex11&&a.index11==b.index11&&a.indexBytes11==b.indexBytes11&&a.size==b.size&&a.va==b.va&&!strcmp(a.path,b.path)&&a.attachment==b.attachment;
 }
 inline bool stillEquipped(unsigned slot,const Equipped& e){
     Equipped current{};return equipped(e.owner,slot,current,&e.attachment)&&sameResource(current,e)&&presentActor(e.owner);
@@ -193,6 +210,19 @@ inline ID3D12Resource* retainBuffer(unsigned slot,const Equipped& e) {
         if(FAILED(e.resource->QueryInterface(IID_PPV_ARGS(&resource))))return nullptr;
         if(!stillEquipped(slot,e)){resource->Release();return nullptr;}
         return resource;
+    } __except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
+}
+// 421810 selects a different swap-chain array for DX11. Never infer the
+// game API from loaded DLLs (the mirror and Hub also have DX11 devices).
+inline IDXGISwapChain* swapIdentity11(uintptr_t expected=0) noexcept {
+    __try {
+        auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        auto singleton=field<uintptr_t>(base,0x51c4480);
+        if(!singleton||field<uintptr_t>(singleton,0)!=base+0x31e2e70)return nullptr;
+        auto renderer=field<uintptr_t>(singleton,0x78);
+        if(!renderer||(expected&&renderer!=expected)||field<uintptr_t>(renderer,0x1470))return nullptr;
+        auto count=field<unsigned>(renderer,0x14a0);
+        return count&&count<=8?field<IDXGISwapChain*>(renderer,0x1488):nullptr;
     } __except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
 }
 inline ID3D12CommandQueue* queueIdentity() noexcept {

@@ -7,8 +7,12 @@
 #include <vector>
 #include <algorithm>
 namespace sks::instance {
-// Per allocation, reset on any route rebuild. No game objects are retained.
+namespace dx11 {struct Stream;}
+// Per allocation. Draw plans own GPU references but never own a game actor.
 struct Bindings {
+    std::shared_ptr<dx11::Stream> stream11;
+    unsigned offset11{};
+    std::atomic<uint64_t> applied11{};
     std::shared_ptr<DrawUse> use;
     std::atomic<uint64_t> count{},restored{},lastDraw{},submitted{},drawSerial{};
 };
@@ -34,6 +38,9 @@ struct Route {
     int base{};
     uintptr_t rows{};
     UINT64 indexAddress{},output{};
+    IDXGISwapChain* swap11{};
+    std::shared_ptr<const Bytes> pose11;
+    uint64_t serial11{};
     ID3D12CommandQueue* queue{}; // identity only, never dereferenced
     std::shared_ptr<const DeviceOwners> devices;
     std::shared_ptr<Bindings> bindings;
@@ -43,6 +50,7 @@ struct Route {
         return slot==b.slot&&ordinal==b.ordinal&&first==b.first&&count==b.count&&base==b.base&&
             stride==b.stride&&bytes==b.bytes&&stream==b.stream&&rowCount==b.rowCount&&
             indexBytes==b.indexBytes&&rows==b.rows&&indexAddress==b.indexAddress&&
+            swap11==b.swap11&&pose11==b.pose11&&serial11==b.serial11&&
             seat==b.seat&&face.sameRig(b.face)&&bindings==b.bindings&&devices==b.devices&&queue==b.queue&&output==b.output&&sameResource(id,b.id);
     }
 };
@@ -89,15 +97,20 @@ inline bool geometryMatches(const Route& r){
 }
 inline bool identify(Route& r,const Equipped& id,unsigned slot,const Mesh& mesh,UINT64 target){
     __try{
-        if(!id.part||!id.va||!id.resource||!id.model||!mesh.indices||mesh.indices%3||mesh.base<0)return false;
+        if(!id.part||!id.model||!mesh.stride||!mesh.indices||mesh.indices%3||mesh.base<0)return false;
+        if(id.vertex11){if(!id.index11||target||id.resource||id.va)return false;}
+        else if(!id.va||!id.resource)return false;
         r.id=id;r.slot=slot;r.ordinal=mesh.ordinal;r.first=mesh.first;r.count=mesh.indices;
         r.base=mesh.base;r.stride=mesh.stride;r.output=target;
         const uint64_t prefix=(uint64_t(mesh.sub)+mesh.base)*mesh.stride;
         if(mesh.vertexOffset<prefix||mesh.vertexOffset>id.size||mesh.neutral.size()>id.size-mesh.vertexOffset)return false;
         r.stream=unsigned(mesh.vertexOffset-prefix);r.bytes=unsigned(prefix+mesh.neutral.size());
         r.rowCount=field<unsigned>(id.model,0xd0);r.rows=field<uintptr_t>(id.model,0xc8);
-        if(r.rowCount>65535||r.ordinal>=r.rowCount||!r.rows||!geometryMatches(r)||
-           !indexBinding(id.model,r.indexAddress,r.indexBytes)||uint64_t(r.first)+r.count>r.indexBytes/2)return false;
+        if(r.rowCount>65535||r.ordinal>=r.rowCount||!r.rows||!geometryMatches(r))return false;
+        if(id.vertex11){
+            r.indexAddress=reinterpret_cast<uintptr_t>(id.index11);r.indexBytes=id.indexBytes11;
+        }else if(!indexBinding(id.model,r.indexAddress,r.indexBytes))return false;
+        if(uint64_t(r.first)+r.count>r.indexBytes/2)return false;
         for(unsigned i=0;i<r.rowCount;i++)if(i!=r.ordinal){
             auto row=r.rows+size_t(i)*80;
             if(field<unsigned>(row,0x1c)==r.first&&field<unsigned>(row,0x20)==r.count&&field<int>(row,0x24)==r.base)return false;
@@ -106,11 +119,13 @@ inline bool identify(Route& r,const Equipped& id,unsigned slot,const Mesh& mesh,
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 #ifdef SKS_FAULT_TEST
+inline SetupResult prepare11(){return {SetupStage::Ready};}
 inline SetupResult prepare(){return {SetupStage::Ready};}
 inline void publish(const Routes&){}
 inline void suspend(){}
 inline std::string report(){return {};}
 #else
+SetupResult prepare11();
 SetupResult prepare();
 void publish(const Routes&);
 void suspend();

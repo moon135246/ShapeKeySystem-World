@@ -27,7 +27,7 @@
                     row.previous=std::move(driven.weights);row.enabled=std::move(driven.enabled);
                     row.time=driven.time;row.evaluated=true;row.off=off;
                     if(row.scratch==row.last)continue;
-                    ops.push_back({&actor,i,&row,row.stage(p.vb.Get(),row.scratch),slot.epoch,revision});
+                    ops.push_back({&actor,i,&row,p.stream11?CopyOp{}:row.stage(p.vb.Get(),row.scratch),slot.epoch,revision});
                 }
             }catch(const std::exception& ex){
                 ops.resize(before);slot.failed(tick,ex.what(),i);
@@ -55,7 +55,7 @@
             // A missing, unkeyed or retired face is not an extra armor piece.
             // Do not publish its stale rows while the controller is rebuilding.
             if(i==faceSlot&&(!slot.ready||p.rows.empty())){worn[i].resolved=true;continue;}
-            worn[i]={p.id.path,p.model,slot.ready&&bool(p.vb)&&!gpu.broken,slot.epoch,(slot.ready||slot.absent)&&!gpu.broken};
+            worn[i]={p.id.path,p.model,slot.ready&&p.mounted()&&!gpu.broken,slot.epoch,(slot.ready||slot.absent)&&!gpu.broken};
         }
         if(worn!=panel.outfit->slots||panel.outfit->savePreview!=subject.preview()){
             auto next=std::make_shared<Outfit>(worn);next->savePreview=subject.preview();

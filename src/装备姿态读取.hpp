@@ -103,7 +103,7 @@ struct PoseReader {
             const auto render=field<uintptr_t>(base,0x51c4480);
             if(!render||field<uintptr_t>(render,0)!=base+0x31e2e70||!presentActor(owner))return false;
             const auto gpu=field<uintptr_t>(render,0x78),table=render+0x64b0;
-            if(!gpu||!field<uintptr_t>(gpu,0x1470))return false;
+            if(!gpu||(!field<uintptr_t>(gpu,0x1470)&&!swapIdentity11(gpu)))return false;
             auto view=field<uintptr_t>(table,11*8),screen=field<uintptr_t>(table,12*8);
             auto time=field<uintptr_t>(table,144*8),lights=field<uintptr_t>(table,23*8);
             auto global=field<uintptr_t>(table,433*8);
