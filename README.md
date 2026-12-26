@@ -1,3 +1,5 @@
+**简体中文** · [English](README.en.md)
+
 # 怪物猎人：世界／冰原 - 形态键系统
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
@@ -6,11 +8,7 @@
 
 **DX11 / DX12**　同一个安装包支持两种渲染模式。插件跟随游戏设置，切换 DirectX 12 选项后请重启游戏。已有外观和预设可继续使用。[验证范围和日志说明](docs/VALIDATION.md#114--dx11)
 
-Version 1.1.4 supports DirectX 11 and 12 in one package. Restart the game after changing the DirectX 12 setting.
-
-**中文 / English**　单独使用时，点标题栏的地球按钮切换语言。接入支持语言同步的 World Plugin Hub 后，面板与表情镜跟随平台。旧版 Hub 仍可使用插件内的按钮。
-
-For standalone use, press **PgDn** and select **English** in the title bar. When World Plugin Hub manages the language, use the Hub switch. The standalone preference is kept separately.
+**界面语言**　单独使用时，按 **PgDn**，点标题栏的地球按钮切换中英文。接入支持语言同步的 World Plugin Hub 后，面板与表情镜跟随平台。旧版 Hub 仍可使用插件内的按钮。平台切换不覆盖独立语言偏好。
 
 **MHW DLSS 兼容性**　修复 DX12 下等待超分插件启动后反复报 `1414`、同场角色的形态键迟迟不生效的问题。使用 MHW DLSS 0.40.0 时仍可能等待约两分钟。[实测范围](docs/VALIDATION.md)
 
