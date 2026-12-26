@@ -2,6 +2,9 @@
 #include "分人绘制.hpp"
 #include "DX11顶点.hpp"
 #include <safetyhook.hpp>
+#ifdef SKS_OVERLAY_PREVIEW
+#include "overlay/合成.inc"
+#endif
 
 namespace sks::instance {
 namespace {

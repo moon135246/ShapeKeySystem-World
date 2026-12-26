@@ -9,6 +9,8 @@
 #include "面板方案.hpp"
 #include "表情镜同步.hpp"
 #include "镜窗层级.hpp"
+#include "overlay/像素.hpp"
+#include "overlay/WphOverlayPreview.h"
 #include "本机差分读取.hpp"
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
@@ -24,6 +26,35 @@
 namespace {
 using namespace sks;
 namespace fs = std::filesystem;
+
+void overlayPreviewTest(){
+    using namespace sks::overlay;
+    static_assert(sizeof(WphOverlayClient)==40&&sizeof(WphOverlayState)==40);
+    check(fits(2048,2048,1792,112,3840,2160)&&fits(1,1,3839,2159,3840,2160),"overlay boundary");
+    check(!fits(2049,1,0,0,3840,2160)&&!fits(1,2049,0,0,3840,2160)&&
+          !fits(1,1,UINT_MAX,0,3840,2160)&&!fits(1,1,0,UINT_MAX,3840,2160)&&
+          !fits(1,1,0,0,0,0)&&!fits(0,0,0,0,1,1),"overlay oversized or empty");
+    check(!supported(DXGI_FORMAT_R16G16B16A16_FLOAT)&&!supported(DXGI_FORMAT_UNKNOWN),"overlay unsupported");
+    uint32_t input[]={0x22123456,0x00ff0000,0x8000ff00,0x000000ff,0x00000000,0x00ffffff};
+    for(auto fmt:{DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+                  DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,DXGI_FORMAT_R10G10B10A2_UNORM}){
+        Tile image(input,2,3,0,0,fmt);
+        check(supported(fmt)&&image.pitch()==256&&image.bytes()==1024,"upload alignment");
+        check(image.data.size()==6&&image.data[5]==UINT_MAX,"opaque image");
+        if(fmt==DXGI_FORMAT_R10G10B10A2_UNORM){
+            check(image.data[1]==0xc00003ffu&&image.data[2]==0xc00ffc00u&&image.data[3]==0xfff00000u,
+                  "10 bit primary colours");
+        }else{
+            bool rgb=fmt==DXGI_FORMAT_R8G8B8A8_UNORM||fmt==DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+            check(image.data[0]==(rgb?0xff563412u:0xff123456u)&&image.data[4]==0xff000000u,"BGRX ordering");
+        }
+    }
+    std::vector<uint32_t> pixels(65,0);
+    Tile odd(pixels.data(),65,1,0,0,DXGI_FORMAT_B8G8R8A8_UNORM);
+    pixels[64]=UINT_MAX;
+    check(odd.data[64]==0xff000000u&&odd.pitch()==512&&odd.bytes()==512,"overlay snapshot");
+    std::cout<<"PASS overlay preview ABI, bounds, format conversion, snapshots and copy alignment\n";
+}
 
 template<class T> void put(Bytes& b, size_t at, T v) {
     if (at + sizeof v > b.size()) b.resize(at + sizeof v);
@@ -886,7 +917,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        mirrorDisplayTest(argv[1]);vertexPolicyTest();placeholderTest();
+        overlayPreviewTest();mirrorDisplayTest(argv[1]);vertexPolicyTest();placeholderTest();
         sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);

@@ -114,6 +114,9 @@
             mirror::invalidate();publish();status(L"渲染重连");diagnostics({},now,L"渲染重连");Sleep(80);return;
         }
         prepareRenderer(now,false);
+#ifdef SKS_OVERLAY_PREVIEW
+        overlay::service(logPath,swap11,gpu.queue.Get(),now);
+#endif
         if(now>=lastCheck){
             settingsUpdate();lastCheck=now+250;
             std::lock_guard guard(panel.lock);

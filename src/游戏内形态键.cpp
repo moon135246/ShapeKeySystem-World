@@ -12,6 +12,9 @@
 #include "组合接口.hpp"
 #include "组合编辑.hpp"
 #include "表情镜同步.hpp"
+#ifdef SKS_OVERLAY_PREVIEW
+#include "overlay/接口.hpp"
+#endif
 #include "装备姿态读取.hpp"
 #include <chrono>
 #include <memory>

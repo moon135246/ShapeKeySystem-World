@@ -5,6 +5,9 @@
 #include "镜窗布局.hpp"
 #include "镜窗层级.hpp"
 #include "版本.hpp"
+#ifdef SKS_OVERLAY_PREVIEW
+#include "overlay/接口.hpp"
+#endif
 #include <thread>
 #include <iomanip>
 #include <sstream>
@@ -39,6 +42,10 @@ struct Session {
     bool english=lang::english();
     bool light=skin::appearance.mirrorLight();
     MirrorOrder order;
+#ifdef SKS_OVERLAY_PREVIEW
+    bool offscreen=false;
+    void* surface{};
+#endif
     FullscreenMirror visibility;
     std::filesystem::path options=home.parent_path().parent_path().parent_path()/L"graphics_option.ini";
     int buttonCount()const{return int(std::size(buttons));}
@@ -66,6 +73,13 @@ struct Session {
     void paint(HDC target){
         if(!buffer){
             buffer=CreateCompatibleDC(target);
+#ifdef SKS_OVERLAY_PREVIEW
+            if(offscreen){
+                BITMAPINFO info{};
+                info.bmiHeader={sizeof(BITMAPINFOHEADER),px(W),-px(H),1,32,BI_RGB};
+                bitmap=CreateDIBSection(buffer,&info,DIB_RGB_COLORS,&surface,nullptr,0);
+            }else
+#endif
             bitmap=CreateCompatibleBitmap(target,px(W),px(H));
             check(buffer&&bitmap,"mirror canvas");
             original=static_cast<HBITMAP>(SelectObject(buffer,bitmap));
@@ -92,6 +106,9 @@ struct Session {
         if(compact){
             border(dc,RECT{0,0,px(W),height()},tone.ochre);
             drawFold(dc);
+#ifdef SKS_OVERLAY_PREVIEW
+            if(!target)return;
+#endif
             BitBlt(target,0,0,px(W),height(),dc,0,0,SRCCOPY);
             return;
         }
@@ -142,9 +159,21 @@ struct Session {
 
         }else type(dc,rect(16,516,W-32,24),L"当前装备  ·  实时预览"_ui,smallFont,tone.muted);
         drawFold(dc);
+#ifdef SKS_OVERLAY_PREVIEW
+        if(!target)return;
+#endif
         BitBlt(target,0,0,px(W),height(),dc,0,0,SRCCOPY);
     }
     void redraw(){
+#ifdef SKS_OVERLAY_PREVIEW
+        if(offscreen){
+            paint(nullptr);
+            GdiFlush();
+            if(!link->stop.load())overlay::mirrorImage(surface,px(W),height(),
+                displayed&&renderer&&blitOK&&!failed,camera.view,!useShaders,compact,UINT(camera.zoom*100+.5f));
+            return;
+        }
+#endif
         InvalidateRect(hwnd,nullptr,FALSE);UpdateWindow(hwnd);
     }
     void error(const char* why){
@@ -231,6 +260,18 @@ struct Session {
     void tick(){
         if(link->stop.load()||!IsWindow(game)){DestroyWindow(hwnd);return;}
         auto now=GetTickCount64();
+#ifdef SKS_OVERLAY_PREVIEW
+        if(offscreen){
+            if(!overlay::ready()){
+                link->suspended=true;
+                if(displayed){displayed.reset();dirty=true;redraw();}
+                return;
+            }
+            link->suspended=false;
+            present(link->read(now),now);
+            return;
+        }
+#endif
         visibility.refresh(options.c_str(),now);
         if(!visibility.canShow(GetForegroundWindow())){
             if(IsWindowVisible(hwnd))ShowWindow(hwnd,SW_HIDE);
@@ -307,6 +348,9 @@ struct Session {
         redraw();if(blitOK)sample();
     }
     void action(int i){
+#ifdef SKS_OVERLAY_PREVIEW
+        if(offscreen&&i==foldAction){compact=!compact;redraw();return;}
+#endif
         if(i==foldAction){fold();return;}
         if(i==3){DestroyWindow(hwnd);return;}
         if(i==9||i==10){
@@ -326,6 +370,11 @@ struct Session {
     LRESULT message(UINT msg,WPARAM wp,LPARAM lp){
         POINT point{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
         switch(msg){
+#ifdef SKS_OVERLAY_PREVIEW
+        case WM_APP+17:
+            if(offscreen&&wp<=WPH_MIRROR_FOLD)action(int(wp));
+            return 0;
+#endif
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{
             PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);
@@ -415,8 +464,14 @@ struct Session {
             return 0;
         case WM_CLOSE:DestroyWindow(hwnd);return 0;
         case WM_DESTROY:{
+#ifdef SKS_OVERLAY_PREVIEW
+            if(!offscreen){
+#endif
             RECT r{};GetWindowRect(hwnd,&r);
             lastX=r.left;lastY=r.top+inset()-px(top);
+#ifdef SKS_OVERLAY_PREVIEW
+            }
+#endif
             link->lightsWanted=false;
             link->stop=true;KillTimer(hwnd,1);
             link->window.store(nullptr);
@@ -461,6 +516,14 @@ struct Session {
         makeFonts();
         verify=std::filesystem::is_regular_file(home/L"mirror.verify");
         if(verify)trace.open(home/L"mirror-test.log",std::ios::app);
+#ifdef SKS_OVERLAY_PREVIEW
+        if(offscreen){
+            // Message queue only. Never create, activate or position a visible mirror window.
+            check(CreateWindowExW(0,cls.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,
+                nullptr,cls.hInstance,this)!=nullptr,"mirror messages");
+            redraw();
+        }else
+#endif
         check(CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,cls.lpszClassName,lang::tr(title),
             WS_POPUP,x,y,width,height,game,nullptr,cls.hInstance,this)!=nullptr,"mirror create");
         link->window.store(hwnd);
@@ -468,6 +531,9 @@ struct Session {
         if(!link->stop.load()&&SetTimer(hwnd,1,16,nullptr)){
             // The panel can already have closed while the thread was starting.
             link->suspended=true;
+#ifdef SKS_OVERLAY_PREVIEW
+            if(offscreen){link->suspended=false;SetTimer(hwnd,1,33,nullptr);}
+#endif
             MSG msg{};
             while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
         }else DestroyWindow(hwnd);
@@ -482,7 +548,11 @@ struct Session {
     }
 };
 }
+#ifdef SKS_OVERLAY_PREVIEW
+static void toggleSession(HWND game,HWND panel,int dpi,const std::filesystem::path& folder,bool inGame){
+#else
 void toggle(HWND game,HWND panel,int dpi,const std::filesystem::path& folder){
+#endif
     if(auto old=active.load()){
         wanted=false;old->stop=true;old->latest.store({});
         if(auto window=old->window.load())PostMessageW(window,WM_CLOSE,0,0);
@@ -493,15 +563,43 @@ void toggle(HWND game,HWND panel,int dpi,const std::filesystem::path& folder){
     try{
         // The native Hub can destroy its child as soon as the button returns.
         // Capture placement now. Only the game owns the independent mirror.
+#ifdef SKS_OVERLAY_PREVIEW
+        RECT anchor{};if(panel)GetWindowRect(panel,&anchor);
+        std::thread([game,anchor,dpi,folder,link,inGame]{
+#else
         RECT anchor{};GetWindowRect(panel,&anchor);
         std::thread([game,anchor,dpi,folder,link]{
+#endif
             try{
                 Session session{game,anchor,nullptr,dpi,folder,link};
+#ifdef SKS_OVERLAY_PREVIEW
+                session.offscreen=inGame;
+#endif
                 session.run();
             }catch(...){}
             link->stop=true;link->latest.store({});
+#ifdef SKS_OVERLAY_PREVIEW
+            if(inGame)overlay::mirrorImage(nullptr,0,0,false,0,false,false,100);
+#endif
             wanted=false;active.store({});
         }).detach();
     }catch(...){wanted=false;active.store({});throw;}
 }
+#ifdef SKS_OVERLAY_PREVIEW
+void toggle(HWND game,HWND panel,int dpi,const std::filesystem::path& folder){
+    toggleSession(game,panel,dpi,folder,false);
+}
+bool previewControl(HWND game,const std::filesystem::path& folder,UINT dpi,UINT op){
+    auto link=active.load();
+    if(op==WPH_MIRROR_TOGGLE||op==WPH_MIRROR_OPEN||op==WPH_MIRROR_CLOSE){
+        if(op==WPH_MIRROR_CLOSE&&!link)return true;
+        if(op==WPH_MIRROR_OPEN&&link)return !link->stop.load();
+        if(link&&link->stop.load())return false;
+        toggleSession(game,nullptr,dpi,folder,true);
+        return true;
+    }
+    auto wnd=link?link->window.load():nullptr;
+    return op<=WPH_MIRROR_FOLD&&wnd&&!link->stop.load()&&PostMessageW(wnd,WM_APP+17,op,0);
+}
+#endif
 }
