@@ -42,7 +42,8 @@
                 " check_us="+std::to_string(a.last.checkUs)+" create_us="+std::to_string(a.last.createUs)+
                 " enable_us="+std::to_string(a.last.enableUs)+" total_us="+std::to_string(a.lastUs)+
                 " retry_ms="+std::to_string(a.due?a.due-now:0)+" elapsed_ms="+std::to_string(now-a.first)+
-                " held="+std::to_string(a.held)+" basis_reads="+std::to_string(a.basisReads));
+                " held="+std::to_string(a.held)+" basis_reads="+std::to_string(a.basisReads)+
+                (swap11?"":" near_pool="+std::to_string(a.last.nearPool)));
             a.lastLog=now;
         }
         return a.last.ok();

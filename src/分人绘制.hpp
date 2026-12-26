@@ -21,6 +21,7 @@ struct SetupResult {
     SetupStage stage=SetupStage::Idle;
     int detail=0;
     uint64_t checkUs{},createUs{},enableUs{};
+    int nearPool{}; // DX12 only: 1 reserved, 0 standard path, -1 retrying
     bool ok()const{return stage==SetupStage::Ready;}
     const char* name()const{
         constexpr const char* labels[]={"idle","wait-dlss","check-start","check-body","check-end","create-begin","create-end","check-length","enable-end","enable-begin","ready"};

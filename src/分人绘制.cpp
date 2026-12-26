@@ -15,6 +15,24 @@ constexpr uintptr_t indexed=0x259d740;
 // sit further down and are still original then.
 constexpr unsigned char entryBytes[]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xec,0x30,0x48};
 constexpr uint64_t dlssWaitMs=120000;
+// Only the DX12 worker touches this pool. A late allocation can fall back to
+// 14 bytes at both sites after the scene fills nearby address space. Reserve
+// one SafetyHook block while space is still available, without creating any
+// hook or editing the 214-byte function inspected by MHW DLSS.
+struct DrawPool {
+    std::shared_ptr<safetyhook::Allocator> allocator;
+    uint64_t retryAt{};
+    void reserve(unsigned char* draw,uint64_t now){
+        if(allocator||now<retryAt)return;
+        retryAt=now+2000;
+        auto pool=safetyhook::Allocator::create();
+        // Leave room for the entire block and both sites inside rel32 range.
+        auto page=pool->allocate_near({draw+0x63,draw+0xd0},4096,0x7ffe0000);
+        if(page)allocator=std::move(pool);
+        // Allocation destruction returns the slice to this dedicated pool.
+        // The pool retains the backing block for both MidHook::create calls.
+    }
+};
 constexpr unsigned char beforeBytes[]={0x4c,0x8b,0x81,0x60,0x01,0,0,0x48,0x8b,0x91,0x68,0x01,0,0};
 constexpr unsigned char endBytes[]={0x48,0x83,0xc4,0x30,0x5f,0xc3};
 constexpr unsigned char savedRegs[]={0x48,0x8b,0x5c,0x24,0x40,0x48,0x8b,0x74,0x24,0x48};
@@ -165,17 +183,31 @@ SetupResult prepare(){
         return e.type==M::Error::BAD_INLINE_HOOK?100+int(e.inline_hook_error.type):1;
     };
     auto draw=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))+indexed;
-    if(waitingForDlss(draw))return bad(SetupStage::WaitDlss);
+    static DrawPool pool;
+    if(waitingForDlss(draw)){
+        pool.reserve(draw,GetTickCount64());
+        result.nearPool=pool.allocator?1:-1;
+        return bad(SetupStage::WaitDlss);
+    }
+    result.nearPool=pool.allocator?1:0;
     if(!validBytes(draw+0x63,beforeBytes,sizeof(beforeBytes)))return bad(SetupStage::CheckStart);
     if(!validBytes(draw+0xc6,savedRegs,sizeof(savedRegs)))return bad(SetupStage::CheckBody);
     if(!validBytes(draw+0xd0,endBytes,sizeof(endBytes)))return bad(SetupStage::CheckEnd);
     mark(result.checkUs);
-    auto start=M::create(draw+0x63,before,M::StartDisabled);
+    auto allocator=pool.allocator?pool.allocator:safetyhook::Allocator::global();
+    auto start=M::create(allocator,draw+0x63,before,M::StartDisabled);
     if(!start)return bad(SetupStage::CreateBegin,code(start.error()));
-    auto finish=M::create(draw+0xd0,after,M::StartDisabled);
+    auto finish=M::create(allocator,draw+0xd0,after,M::StartDisabled);
     if(!finish)return bad(SetupStage::CreateEnd,code(finish.error()));
     if(start->original_bytes().size()!=7||finish->original_bytes().size()!=5)
         return bad(SetupStage::CheckLength,int(100*start->original_bytes().size()+finish->original_bytes().size()));
+    // Revalidate after construction as well. An intervening plugin update
+    // must not turn a correct length into permission to replace different code.
+    if(!validBytes(draw+0x63,beforeBytes,sizeof(beforeBytes))||
+       memcmp(start->original_bytes().data(),beforeBytes,7))return bad(SetupStage::CheckStart);
+    if(!validBytes(draw+0xc6,savedRegs,sizeof(savedRegs)))return bad(SetupStage::CheckBody);
+    if(!validBytes(draw+0xd0,endBytes,sizeof(endBytes))||
+       memcmp(finish->original_bytes().data(),endBytes,5))return bad(SetupStage::CheckEnd);
     auto hooks=std::make_unique<Hooks>();
     hooks->begin=std::move(*start);hooks->end=std::move(*finish);
     mark(result.createUs);
