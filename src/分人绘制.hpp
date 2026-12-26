@@ -39,6 +39,7 @@ struct Route {
     int base{};
     uintptr_t rows{};
     UINT64 indexAddress{},output{};
+    unsigned outputStream{},outputSize{};
     IDXGISwapChain* swap11{};
     std::shared_ptr<const Bytes> pose11;
     uint64_t serial11{};
@@ -51,6 +52,7 @@ struct Route {
         return slot==b.slot&&ordinal==b.ordinal&&first==b.first&&count==b.count&&base==b.base&&
             stride==b.stride&&bytes==b.bytes&&stream==b.stream&&rowCount==b.rowCount&&
             indexBytes==b.indexBytes&&rows==b.rows&&indexAddress==b.indexAddress&&
+            outputStream==b.outputStream&&outputSize==b.outputSize&&
             swap11==b.swap11&&pose11==b.pose11&&serial11==b.serial11&&
             seat==b.seat&&face.sameRig(b.face)&&bindings==b.bindings&&devices==b.devices&&queue==b.queue&&output==b.output&&sameResource(id,b.id);
     }
@@ -72,7 +74,9 @@ inline bool viewFor(const Route& r,const D3D12_VERTEX_BUFFER_VIEW& v,D3D12_VERTE
     if(!r.output||!r.stride||r.output==r.id.va||r.stream>=r.id.size||r.bytes>r.id.size-r.stream||
        v.BufferLocation!=r.id.va+r.stream||v.StrideInBytes!=r.stride||v.SizeInBytes<r.bytes||
        v.SizeInBytes>r.id.size-r.stream)return false;
-    next=v;next.BufferLocation=r.output+r.stream;
+    const auto offset=r.outputSize?r.outputStream:r.stream;
+    if(r.outputSize&&(offset>=r.outputSize||r.bytes>r.outputSize-offset))return false;
+    next=v;next.BufferLocation=r.output+offset;
     next.SizeInBytes=r.bytes;
     return true;
 }

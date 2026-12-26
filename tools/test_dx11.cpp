@@ -61,6 +61,24 @@ void exercise(Device& a,Device& other,D3D11_USAGE usage){
     auto wrong=mesh;wrong.neutral.back()^=1;
     check(route(a,wrong).bindings->stream11->state==Stream::Failed,"mismatched basis accepted");
     check(route(other,mesh).bindings->stream11->state==Stream::Failed,"foreign device accepted");
+    // Emulate an old draw plan still holding the budget at a frame boundary.
+    // The actual driver only sees the tiny fixture once the plan is dropped.
+    for(bool local:{true,false}){
+        auto actor=e;actor.owner.kind=local?ActorKind::Local:ActorKind::Npc;
+        Stream stream;stream.add(mesh);stream.capture(vb.Get(),ib.Get(),actor);
+        const auto rejections=budget.denied.load(),self=budget.localDenied.load(),errors=bad.load();
+        reserved+=384*MiB;
+        const auto start=GetTickCount64()-1001;
+        auto validate=[&](uint64_t tick){return stream.validate(a.dev.Get(),a.ctx.Get(),start+tick);};
+        check(!validate(1)&&!validate(2)&&!validate(501)&&stream.deferred&&waiting==1&&
+            stream.state==Stream::Captured&&!stream.charge&&!stream.staging&&!stream.output,"retained pressure allocation");
+        check(budget.denied==rejections+1&&budget.localDenied==self+local&&bad==errors,"DX11 pressure counter");
+        reserved-=384*MiB;
+        check(!validate(502)&&stream.state==Stream::Captured,"retry backoff");
+        check(!validate(1001)&&stream.state==Stream::Reading&&!stream.deferred&&!waiting,"retry did not resume");
+        check(a.prepare(stream)&&stream.charge==stream.width&&reserved==stream.width,"retry did not validate");
+    }
+    check(!reserved&&!waiting,"retry charge leaked");
     auto left=route(a,mesh),right=route(a,mesh);
     auto& l=*left.bindings->stream11;auto& r=*right.bindings->stream11;
     check(l.output&&r.output&&l.output!=r.output&&l.output!=vb&&r.output!=vb,"private buffer alias");
@@ -100,7 +118,7 @@ void exercise(Device& a,Device& other,D3D11_USAGE usage){
     left.pose11.reset();left.serial11=0;l.apply(a.ctx.Get(),left);
     check(!left.bindings->applied11.load()&&left.bindings->count==left.bindings->restored,"neutral");
     check(a.read(vb.Get())==bytes,"source modified");
-    std::cout<<" usage="<<int(usage)<<" captures="<<left.bindings->restored<<" ok\n";
+    std::cout<<" usage="<<int(usage)<<" captures="<<left.bindings->restored<<" budget="<<budget.limit<<" deferred recovery ok\n";
 }
 }
 int main(){

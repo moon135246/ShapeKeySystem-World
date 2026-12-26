@@ -45,6 +45,9 @@
                 row.fault=std::wstring(slotLabel(&s-d.parts.data()))+L" · "+describeFault(s.fault);row.retries=s.retry.failures;
                 row.wait=s.retry.due>now?s.retry.due-now:0;
             }
+            if(s.ready&&p.stream11&&p.stream11->deferred.load()&&!row.retries){
+                row.fault=std::wstring(slotLabel(&s-d.parts.data()))+L" · 独立缓冲已达上限";row.retries=1;
+            }
             if(!s.ready){
                 waiting|=bool(s.waiting);
                 loading|=s.loading||!s.absent;
@@ -102,11 +105,11 @@
         info->attempts=renderer.attempts;info->detail=renderer.last.detail;info->prepareUs=renderer.lastUs;
         info->retry=renderer.due>now?renderer.due-now:0;
         info->bytes=instance::Views::allocated.load();info->peak=instance::Views::high.load();
-        info->budget=instance::Views::limit;info->recycles=instance::Views::recycled.load();
-        info->denials=instance::Views::denied.load();
+        info->budget=instance::Views::budget.limit.load();info->recycles=instance::Views::recycled.load();
+        info->denials=instance::Views::budget.denied.load();
         if(swap11){
             info->bytes=instance::dx11::reserved.load();info->peak=instance::dx11::peak.load();
-            info->budget=instance::dx11::limit;info->denials=instance::dx11::denied.load();
+            info->budget=instance::dx11::budget.limit.load();info->denials=instance::dx11::budget.denied.load();
         }
         if(!paused&&subject.actor){
             info->people.push_back(describe(*this,seen.homeSlot,true,now,tick,localFrame.profile.get()));

@@ -119,6 +119,10 @@ struct Transfer {
 };
 struct Region {
     const Mesh* mesh{};
+    // Set only after checking (and, if necessary, neutralizing) the original
+    // stream. All later private writes AND audit reads use the same offset.
+    uint64_t privateOffset=UINT64_MAX;
+    uint64_t offset()const{return privateOffset==UINT64_MAX?mesh->vertexOffset:privateOffset;}
     ComPtr<ID3D12Resource> upload,readback;
     Bytes last,scratch;
     // Captured lazily after the DX12 fence for local, visible mirror rows only.
@@ -133,7 +137,7 @@ struct Region {
     MirrorMeters meters{}; // Same immutable mesh lifetime as Region::mesh.
     Weights previous;std::set<std::string> enabled;
     float time=0;bool evaluated=false,off=false;
-    CopyOp probe(ID3D12Resource* vb)const{return {readback,0,vb,mesh->vertexOffset,mesh->neutral.size()};}
+    CopyOp probe(ID3D12Resource* vb)const{return {readback,0,vb,offset(),mesh->neutral.size()};}
     Bytes mappedRead(Transfer& ctx){
         size_t n=mesh->neutral.size();
         Bytes result(n);void* raw=nullptr;D3D12_RANGE range{0,n};
@@ -153,7 +157,7 @@ struct Region {
         check(bytes.size()==mesh->neutral.size(),"invalid upload size");
         void* raw=nullptr;D3D12_RANGE empty{};dx(upload->Map(0,&empty,&raw),"upload map");check(raw,"null upload map");
         memcpy(raw,bytes.data(),bytes.size());D3D12_RANGE range{0,bytes.size()};upload->Unmap(0,&range);
-        return {vb,mesh->vertexOffset,upload,0,bytes.size()};
+        return {vb,offset(),upload,0,bytes.size()};
     }
 };
 }

@@ -58,9 +58,40 @@
 #include "同装观察.inc"
 #include "联机状态.inc"
     std::array<uint64_t,modelSlots> sharedUntil{};
-    uint64_t frameTick{},neutralized{};
+    uint64_t frameTick{},neutralized{},lastDenials{},lastLocalEpoch{};
+    std::string poolReport()const{
+        const auto& b=swap11?instance::dx11::budget:instance::Views::budget;
+        uint64_t uploaded=0,drawn=0,restored=0,waiting=0;
+        unsigned count=0,keys=0;
+        for(auto& s:parts)if(s.ready)for(auto& row:s.active.rows)keys+=unsigned(row.mesh->keys.size()-1);
+        for(auto& r:routes)if(!r.id.owner.remote()&&r.bindings){
+            ++count;uploaded=std::max(uploaded,r.bindings->submitted.load());
+            drawn=std::max(drawn,r.bindings->drawSerial.load());restored+=r.bindings->restored.load();
+        }
+        if(swap11)waiting=instance::dx11::waiting.load();
+        else{
+            auto pending=[](const Driver& d){
+                return std::count_if(d.parts.begin(),d.parts.end(),[](auto& s){return s.pressureBytes&&s.retry.failures;});
+            };
+            waiting=pending(*this);
+            for(auto& v:visitors)if(v)waiting+=pending(*v);
+        }
+        const auto cap=b.limit.load();
+        return " budget="+std::to_string(cap)+" local_reserve="+std::to_string(b.headroom(cap))+
+            " local_denied="+std::to_string(b.localDenied.load())+" pool_failed="+std::to_string(b.failures.load())+
+            " pool_waiting="+std::to_string(waiting)+" trimmed="+std::to_string(instance::Views::trimmed.load())+
+            " discrete="+std::to_string(b.discrete.load())+" video_budget="+std::to_string(b.video.load())+
+            " video_usage="+std::to_string(b.usage.load())+" system_free="+std::to_string(b.system.load())+
+            " local_keys="+std::to_string(keys)+" local_routes="+std::to_string(count)+
+            " local_uploaded="+std::to_string(uploaded)+" local_drawn="+std::to_string(drawn)+
+            " local_restored="+std::to_string(restored);
+    }
     void updateActors(uint64_t now){
         frameTick=now;
+        if(!swap11&&now>=adapter.due){
+            adapter.refresh(instance::Views::budget,now);
+            instance::Views::collect(gpu,generation,now);
+        }
         Roster seen;seen.primary=subject;readPeers(seen);
         frameSeat={seen.selfRow,seen.selfToken};
         if(seen.selfRow){
@@ -156,13 +187,18 @@
             v->nextNpcReport=(!v->npcPoseReady&&v->face.rig.face)?UINT64_MAX:now+(v->nextNpcReport?30000:2500);
         }
         diagnostics(seen,now,gpu.broken?L"渲染重连":nullptr);
-        if(visitorCount!=seen.count||driverCount!=ready||npcCount!=extras||((seen.count||extras||testPrivate||swap11)&&now>=nextTrace)){
-            visitorCount=seen.count;driverCount=ready;npcCount=extras;nextTrace=now+(testPrivate?3000:swap11&&now<renderer.readyAt+90000?5000:30000);
+        const auto& pool=swap11?instance::dx11::budget:instance::Views::budget;
+        uint64_t localEpoch=0;
+        for(auto& s:parts)localEpoch+=s.epoch;
+        if(visitorCount!=seen.count||driverCount!=ready||npcCount!=extras||lastLocalEpoch!=localEpoch||
+           (!lastDenials&&pool.denied.load())||((seen.count||extras||testPrivate||swap11||!routes.empty()||pool.denied.load())&&now>=nextTrace)){
+            lastLocalEpoch=localEpoch;lastDenials=pool.denied.load();
+            visitorCount=seen.count;driverCount=ready;npcCount=extras;nextTrace=now+(testPrivate?3000:extras||(swap11&&now<renderer.readyAt+90000)?5000:30000);
             log("peers="+std::to_string(visitorCount)+" keyed="+std::to_string(driverCount)+" routes="+
                 std::to_string(routes.size())+" reserved="+std::to_string(swap11?instance::dx11::reserved.load():instance::Views::allocated.load())+
                 " peak="+std::to_string(swap11?instance::dx11::peak.load():instance::Views::high.load())+" reuse="+std::to_string(instance::Views::recycled.load())+
                 " fenced="+std::to_string(instance::DrawUse::completed.load())+" tracked="+std::to_string(instance::DrawUse::written.load())+
-                " pinned="+std::to_string(instance::DrawUse::blocked.load())+" denied="+std::to_string(instance::Views::denied.load())+
+                " pinned="+std::to_string(instance::DrawUse::blocked.load())+" denied="+std::to_string(lastDenials)+poolReport()+
                 " npcs="+std::to_string(extras)+" npc_wakes="+std::to_string(npcWatch.triggered)+" npc_scans="+std::to_string(npcWatch.scans)+" npc_scan_us="+std::to_string(npcWatch.scanUs)+" npc_max_us="+std::to_string(npcWatch.maxUs)+" npc_misses="+std::to_string(npcWatch.misses)+" npc_limit="+std::to_string(npcWatch.overflow)+" stamps="+std::to_string(instance::StampPage::footprint.load())+" "+instance::report());
         }
     }

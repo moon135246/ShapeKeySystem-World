@@ -36,7 +36,7 @@ struct DrawUse {
     size_t charged{};
     ~DrawUse(){if(charged)reserved.fetch_sub(charged);}
     std::shared_ptr<StampPage> page;
-    UINT offset{};
+    UINT offset{},cells=StampPage::ring;
     std::atomic<unsigned long long> entered{},issued{};
     std::atomic<bool> pinned{};
     uint64_t retirement{},atIssue{};
@@ -49,7 +49,7 @@ struct DrawUse {
         // First few owners use the zero-extra-command path. A drawn, untracked
         // view is then pinned to its source rather than lent to another actor.
         if(!page||!list){pin();return;}
-        constexpr UINT ring=StampPage::ring;
+        const UINT ring=cells;
         const auto i=issued.fetch_add(1,std::memory_order_acq_rel);
         if(i>=UINT_MAX){pin();return;}
         const UINT cell=offset+UINT(i%ring);
@@ -71,9 +71,9 @@ struct DrawUse {
         if(!n||n==atIssue)return true; // no native work since the previous loan
         if(!page||issued.load(std::memory_order_acquire)!=n||n>UINT_MAX)return false;
         if(!retirement){
-            const auto count=std::min<uint64_t>(n-atIssue,StampPage::ring);
+            const auto count=std::min<uint64_t>(n-atIssue,cells);
             for(uint64_t i=n-count;i<n;i++)
-                if(page->mapped[offset+i%StampPage::ring]!=UINT(i+1))return false;
+                if(page->mapped[offset+i%cells]!=UINT(i+1))return false;
             // Cover the tail of the submission too. A failed signal or device
             // removal cannot authorize recycling. Never block a frame here.
             retirement=++page->serial;

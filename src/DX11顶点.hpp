@@ -1,13 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "分人绘制.hpp"
+#include "实例预算.hpp"
 #include <wrl/client.h>
 
 namespace sks::instance::dx11 {
 using Microsoft::WRL::ComPtr;
-inline constexpr uint64_t limit=128ull<<20;
-inline std::atomic<uint64_t> reserved{},peak{},denied{},verified{},uploads{},neutral{},bad{},busy{};
+inline PoolBudget budget;
+inline std::atomic<uint64_t> reserved{},peak{},verified{},uploads{},neutral{},bad{},busy{},waiting{};
 inline std::atomic<unsigned> usageMask{};
+// Only at the game's frame boundary, on first capture or a throttled retry.
+// No factory, swap-chain interception or immediate context on the worker.
+inline void sampleBudget(ID3D11Device* dev){
+    D3D11_FEATURE_DATA_D3D11_OPTIONS2 features{};
+    const bool discrete=SUCCEEDED(dev->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2,&features,sizeof(features)))&&
+        !features.UnifiedMemoryArchitecture;
+    ComPtr<IDXGIDevice> dxgi;ComPtr<IDXGIAdapter> adapter;ComPtr<IDXGIAdapter3> a;
+    if(SUCCEEDED(dev->QueryInterface(IID_PPV_ARGS(&dxgi)))&&dxgi&&
+       SUCCEEDED(dxgi->GetAdapter(&adapter))&&adapter)adapter.As(&a);
+    budget.sample(a.Get(),discrete);
+}
 inline bool compatible(const D3D11_BUFFER_DESC& d,unsigned bytes,UINT bind){
     return bytes&&d.ByteWidth>=bytes&&(d.BindFlags&bind)&&
         (d.Usage==D3D11_USAGE_DEFAULT||d.Usage==D3D11_USAGE_IMMUTABLE||d.Usage==D3D11_USAGE_DYNAMIC);
@@ -35,20 +47,26 @@ struct Stream {
     std::atomic<State> state{Empty};
     ComPtr<ID3D11Buffer> source,indices,staging,output;
     std::atomic<const char*> error{};
-    uint64_t started{};
-    ~Stream(){reserved.fetch_sub(charge);}
+    uint64_t started{},retryAt{};
+    bool local{};
+    std::atomic<bool> deferred{};
+    void clearWait(){if(deferred.exchange(false))--waiting;}
+    ~Stream(){clearWait();reserved.fetch_sub(charge);}
     unsigned add(const Mesh& mesh){
         // Compact the MOD3 gaps, retaining space for base + sub before each
         // window so the draw never needs different index arguments.
         uint64_t prefix=(uint64_t(mesh.sub)+mesh.base)*mesh.stride;
         check(mesh.stride&&mesh.base>=0&&mesh.vertexOffset>=prefix,"DX11 vertex prefix");
         auto start=std::max<uint64_t>(prefix,(width+3u)&~3u);
-        check(start<=limit&&mesh.neutral.size()<=limit-start&&!mesh.neutral.empty(),"DX11 vertex memory limit");
+        check(start<=streamLimit&&mesh.neutral.size()<=streamLimit-start&&!mesh.neutral.empty(),"DX11 vertex memory limit");
         windows.push_back({unsigned(start),&mesh});width=unsigned(start+mesh.neutral.size());
         return unsigned(start-prefix);
     }
     bool fail(const char* why){
-        error.store(why);state.store(Failed);++bad;return false;
+        if(charge&&state.load()!=Ready){
+            staging.Reset();output.Reset();reserved.fetch_sub(charge);charge=0;
+        }
+        clearWait();error.store(why);state.store(Failed);++bad;return false;
     }
     void capture(ID3D11Buffer* vb,ID3D11Buffer* ib,const Equipped& e){
         if(!vb||!ib||vb!=e.vertex11||ib!=e.index11)return;
@@ -58,21 +76,34 @@ struct Stream {
         if(!compatible(v,e.size,D3D11_BIND_VERTEX_BUFFER)||!compatible(i,e.indexBytes11,D3D11_BIND_INDEX_BUFFER))
             {fail("DX11 vertex description");return;}
         usageMask.fetch_or(1u<<v.Usage);
-        source=vb;indices=ib;state.store(Captured);
+        source=vb;indices=ib;local=!e.owner.remote();state.store(Captured);
     }
     bool validate(ID3D11Device* dev,ID3D11DeviceContext* ctx,uint64_t tick){
         auto s=state.load();
         if(s==Ready)return true;
         if(s==Captured){
+            if(tick<retryAt)return false;
             ComPtr<ID3D11Device> v,i;
             source->GetDevice(&v);indices->GetDevice(&i);
             if(!sameDevice(dev,v.Get())||!sameDevice(dev,i.Get()))return fail("DX11 different render device");
-            if(!width||width>limit||reserved.load()>limit-width){++denied;return fail("DX11 vertex memory limit");}
-            charge=width;auto total=reserved.fetch_add(width)+width;
+            if(!width||width>streamLimit)return fail("DX11 vertex memory limit");
+            sampleBudget(dev);
+            auto used=reserved.load();
+            do{
+                if(!budget.fits(used,width,local)){
+                    // Retain only the original IA references. A short overlap
+                    // between plans must not tear down and re-decode the model.
+                    if(!deferred.exchange(true)){budget.reject(local);++waiting;}
+                    retryAt=tick+(local?100:500);return false;
+                }
+            }while(!reserved.compare_exchange_weak(used,used+width));
+            clearWait();charge=width;auto total=used+width;
             auto high=peak.load();while(total>high&&!peak.compare_exchange_weak(high,total)){}
             D3D11_BUFFER_DESC desc{};
             desc.ByteWidth=width;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-            if(FAILED(dev->CreateBuffer(&desc,nullptr,&staging))||!staging)return fail("DX11 staging buffer");
+            if(FAILED(dev->CreateBuffer(&desc,nullptr,&staging))||!staging){
+                ++budget.failures;return fail("DX11 staging buffer");
+            }
             for(auto& w:windows){
                 auto box=range(UINT(w.mesh->vertexOffset),UINT(w.mesh->neutral.size()));
                 ctx->CopySubresourceRegion(staging.Get(),0,w.start,0,0,source.Get(),0,&box);
@@ -90,8 +121,9 @@ struct Stream {
         ctx->Unmap(staging.Get(),0);staging.Reset();
         if(!ok)return fail("GPU basis differs from installed MOD3");
         D3D11_BUFFER_DESC desc{};desc.ByteWidth=width;desc.BindFlags=D3D11_BIND_VERTEX_BUFFER;
-        if(FAILED(dev->CreateBuffer(&desc,nullptr,&output))||!output||output==source)
-            return fail("DX11 private vertex buffer");
+        if(FAILED(dev->CreateBuffer(&desc,nullptr,&output))||!output||output==source){
+            ++budget.failures;return fail("DX11 private vertex buffer");
+        }
         ++verified;state.store(Ready);return true;
     }
     void apply(ID3D11DeviceContext* ctx,const Route& r){

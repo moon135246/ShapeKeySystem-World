@@ -33,13 +33,22 @@ struct Slot {
     bool ready=false,absent=false,loading=false;uint64_t epoch=0,next=0,lastAudit=0,lastError=0,auditRevision=0;
     Equipped attempt{};
     uint64_t heapLogDue{};
+    // A refused request retains only a size hint, never a model or staging
+    // allocation. The hint cannot authorize an allocation or a draw.
+    size_t pressureBytes{};
+    FileStamp pressureStamp{};
+    uint64_t pressureReload{};
     const char* stage="scan";
     // Equipment changes are expected while hovering a different save or layered set.
     // Stop using this generation now and re-resolve on the next tick, without retry debt.
-    void changed(){waiting.reset();ready=false;absent=false;next=0;retry.clear();}
+    void changed(){waiting.reset();ready=false;absent=false;next=0;pressureBytes=0;retry.clear();}
     void failed(uint64_t now,const char* why,unsigned index){
         if(!retry.failures||now-lastError>=10000){log("slot "+std::to_string(index)+" suspended: "+why+" step="+stage);lastError=now;}
         ready=false;fault=why;retry.fail(now);next=retry.due;
+        if(pressureBytes){
+            const bool local=!attempt.owner.remote();
+            next=retry.due=now+(local?200:1000);
+        }
     }
 };
 // World can keep the original posed allocation alive across title previews.
@@ -128,6 +137,7 @@ using PeerCopies=std::vector<PeerCopy>;
 struct Runtime : Driver {
     uint64_t nextSearch{},nextTrace{},controlVersion{};
     Transfer gpu;
+    instance::AdapterBudget adapter;
     static constexpr unsigned hunterLanes=16;
     static constexpr unsigned lanes=hunterLanes+npc::capacity;
     std::array<std::unique_ptr<Driver>,lanes> visitors;
@@ -302,8 +312,8 @@ struct Runtime : Driver {
         for(auto& slot:parts){slot.waiting.reset();slot.ready=false;slot.next=0;}
         if(!renderer.last.ok())renderer.warmAt=now+500;
         if(!gpu.reset()){deviceRetry.fail(now);return false;}
+        adapter={};routes.clear();
         if(swap11){
-            routes.clear();
             for(auto& slot:parts)slot.active={};
         }
         try{
@@ -317,6 +327,7 @@ struct Runtime : Driver {
             }
             gpu.queue.Attach(renderQueue());check(bool(gpu.queue),"queue not ready");
             gpu.open();++generation;deviceRetry.clear();
+            adapter.open(gpu.device.Get());
             log(vertexArchitecture(gpu.device.Get()));
             log("connected to World 421810 DX12 game queue generation="+std::to_string(generation)+
                 " deviceSplit="+std::to_string(!DeviceOwners::same(gpu.device.Get(),gpu.owners->childDevice.Get()))+
@@ -347,7 +358,7 @@ struct Runtime : Driver {
         const bool isolate=swap11||index==faceSlot||actor.isolate[index]||e.placeholder!=0;
         slot.loading=false;slot.absent=false;slot.visibility.seen();
         if(!sameResource(e,slot.attempt)){
-            slot.waiting.reset();slot.retry.clear();slot.attempt=e;
+            slot.waiting.reset();slot.retry.clear();slot.pressureBytes=0;slot.attempt=e;
             if(old.id.model&&!sameResource(old.id,e)){remember(old);old={};slot.ready=false;}
         }
         if(!slot.retry.ready(now))return;
@@ -370,6 +381,23 @@ struct Runtime : Driver {
         }
         const auto& file=shared->file;
         auto stamp=shared->stamp;
+        auto getView=[&](ID3D12Resource* source,size_t bytes,std::shared_ptr<instance::DrawUse>* lease=nullptr){
+            std::shared_ptr<instance::DrawUse> unused;
+            slot.stage=lease?"private-view":"private-budget";
+            try{return instance::Views::acquire(gpu,source,subject,index,bytes,generation,lease?*lease:unused,!lease);}
+            catch(const instance::PoolFull&){
+                slot.pressureBytes=bytes;slot.pressureStamp=stamp;slot.pressureReload=lastReload;
+                throw;
+            }
+        };
+        if(slot.pressureBytes){
+            if(!swap11&&isolate&&slot.retry.failures&&slot.pressureStamp==stamp&&slot.pressureReload==lastReload){
+                ComPtr<ID3D12Resource> source;source.Attach(retainBuffer(index,e));
+                check(bool(source),"vertex resource disappeared");
+                getView(source.Get(),slot.pressureBytes);
+            }
+            slot.pressureBytes=0;
+        }
         if(slot.ready&&(!old.model||(isolate||old.privateOnly())==old.isolated)&&sameResource(old.id,e)&&old.generation==generation&&old.stamp==stamp&&
             (old.reload==lastReload||e.masked())){
             // Masked paths are content-addressed. Their independent background
@@ -385,6 +413,7 @@ struct Runtime : Driver {
             return;
         }
         Part candidate;candidate.id=e;candidate.generation=generation;candidate.stamp=stamp;candidate.reload=lastReload;
+        size_t originalBytes=0,privateBytes=0;
         candidate.isolated=isolate;
         if(resume){candidate=std::move(*slot.waiting);slot.waiting.reset();}
         else if(stamp.size){
@@ -430,7 +459,7 @@ struct Runtime : Driver {
                 if(subject.peer())candidate.pairs.emplace_back();
                 candidate.rows.push_back(std::move(row));candidate.routes.push_back(std::move(r));
             }
-            candidate.stream11=std::move(stream);
+            privateBytes=stream->width;candidate.stream11=std::move(stream);
         }else if(keyed){
             slot.stage="retain";
             check(e.resource&&e.va,"waiting for keyed vertex buffer");
@@ -444,11 +473,11 @@ struct Runtime : Driver {
             const auto owner=gpu.owners->match(vb.Get());
             const auto node=gpu.queue->GetDesc().NodeMask;
             const auto policy=vertexPolicy(heap,flags,desc,node);
-            const bool layout=desc.Dimension==D3D12_RESOURCE_DIMENSION_BUFFER&&
+            const bool validLayout=desc.Dimension==D3D12_RESOURCE_DIMENSION_BUFFER&&
                 vb->GetGPUVirtualAddress()==e.va&&desc.Width>=e.size;
             const char* reject=FAILED(hr)?"vertex heap query failed":
                 owner==DeviceOwners::Match::None?"different render device":
-                !layout?"vertex resource mismatch":policy.reason;
+                !validLayout?"vertex resource mismatch":policy.reason;
             if((reject||policy.access==VertexAccess::SourceOnly||owner==DeviceOwners::Match::Child)&&now>=slot.heapLogDue){
                 slot.heapLogDue=now+10000;
                 std::ostringstream line;
@@ -470,24 +499,38 @@ struct Runtime : Driver {
             if(resume)check(candidate.access==policy.access,"vertex heap changed during preparation");
             candidate.access=policy.access;
             candidate.isolated=isolate||candidate.privateOnly();
+            instance::PrivateLayout layout;
+            if(candidate.isolated){
+                layout.build(*candidate.model,e.size);
+                originalBytes=layout.original;privateBytes=layout.extent;
+                if(!slot.ready&&old.isolated)old={};
+                // A direct-to-private transition must still withdraw our own
+                // previous pose, even when no new private allocation will fit.
+                auto tag=PoseTag::read(vb.Get());
+                bool restore=!candidate.privateOnly()&&(old.vb==vb||
+                    (tag&&std::any_of(recent.begin(),recent.end(),[&](auto& x){return x.tag==tag;})));
+                if(!restore)getView(vb.Get(),layout.extent);
+            }
             slot.stage="basis-read";
-            if(resume){
-                // Recheck the one saved neutral image once, not once per retry.
-                for(auto& row:candidate.rows){
-                    ++renderer.basisReads;
-                    auto bytes=row.checkedRead(gpu,vb.Get(),[&]{return valid(index,candidate);});
-                    check(bytes==row.mesh->neutral,"shared vertex contents changed during preparation");
-                }
-            }else for(auto& mesh:candidate.model->meshes){
+            if(!resume)for(auto& mesh:candidate.model->meshes){
                 size_t n=mesh.neutral.size();
                 check(mesh.vertexOffset<=e.size&&n<=e.size-mesh.vertexOffset,"vertex window exceeds resource");
                 Region row;row.mesh=&mesh;
                 row.basisCRC=crc32(mesh.neutral);
                 row.eyeAndMouth=std::ranges::all_of(legacyMeters(mesh),[](const Key* k){return k!=nullptr;});
                 row.upload=gpu.buffer(n,D3D12_HEAP_TYPE_UPLOAD);row.readback=gpu.buffer(n,D3D12_HEAP_TYPE_READBACK);
-                ++renderer.basisReads;row.last=row.checkedRead(gpu,vb.Get(),[&]{return valid(index,candidate);});
-                check(row.last==mesh.neutral||(!candidate.privateOnly()&&known(candidate,old,row)),"GPU basis differs from installed MOD3");
                 candidate.rows.push_back(std::move(row));
+            }
+            // Each row still gets its own bounded readback and exact comparison.
+            // Only one submission/fence per part, including on renderer resume.
+            std::vector<CopyOp> reads;
+            for(auto& row:candidate.rows)reads.push_back(row.probe(vb.Get()));
+            renderer.basisReads+=reads.size();
+            gpu.batch(reads,[&]{return valid(index,candidate);});
+            for(auto& row:candidate.rows){
+                row.last=row.mappedRead(gpu);
+                if(resume)check(row.last==row.mesh->neutral,"shared vertex contents changed during preparation");
+                else check(row.last==row.mesh->neutral||(!candidate.privateOnly()&&known(candidate,old,row)),"GPU basis differs from installed MOD3");
             }
             if(candidate.isolated){
                 slot.stage="neutral";
@@ -506,23 +549,20 @@ struct Runtime : Driver {
                 }
                 slot.stage="renderer";
                 if(waitingForRenderer(slot,candidate,now))return;
-                slot.stage="private-view";
                 candidate.source=vb;
-                // IA still indexes from the original stream origin. No draw can reach
-                // bytes beyond the last validated keyed window (indices checked in decodeModel).
-                size_t extent=0;
-                for(auto& row:candidate.rows)extent=std::max(extent,size_t(row.mesh->vertexOffset)+row.mesh->neutral.size());
-                // Once withdrawn, drop only the worker copy. A plan still owned by
-                // the draw thread retains its own lease until the callback returns.
-                if(!slot.ready&&old.isolated)old.routes.clear();
                 std::shared_ptr<instance::DrawUse> lease;
-                auto owned=instance::Views::acquire(gpu,vb.Get(),subject,index,extent,generation,lease);
+                auto owned=getView(vb.Get(),layout.extent,&lease);
                 check(owned&&owned!=vb&&owned->GetGPUVirtualAddress()!=e.va,"aliased private vertex buffer");
                 slot.stage="geometry";
                 std::vector<CopyOp> init;
                 for(auto& row:candidate.rows){
                     instance::Route route;
                     check(instance::identify(route,e,index,*row.mesh,owned->GetGPUVirtualAddress()),"ambiguous instance geometry");
+                    const auto start=layout.starts.at(candidate.routes.size());
+                    const auto prefix=row.mesh->vertexOffset-route.stream;
+                    check(start>=prefix&&start-prefix+route.bytes<=layout.extent,"private vertex bounds");
+                    row.privateOffset=start;
+                    route.outputStream=unsigned(start-prefix);route.outputSize=unsigned(layout.extent);
                     route.queue=gpu.queue.Get();route.devices=gpu.owners;
                     route.bindings=std::make_shared<instance::Bindings>();route.bindings->use=lease;
                     if(subject.peer())candidate.pairs.emplace_back();
@@ -544,7 +584,8 @@ struct Runtime : Driver {
                 " epoch="+std::to_string(slot.epoch+1)+" generation="+std::to_string(generation)+
                 " route="+(candidate.isolated?"private":"direct")+" rows="+
                 std::to_string(candidate.rows.size())+" keys="+std::to_string(keys)+
-                " source_only="+std::to_string(candidate.privateOnly()));
+                " source_only="+std::to_string(candidate.privateOnly())+" local="+std::to_string(!subject.remote())+
+                " private_bytes="+std::to_string(privateBytes)+" original_extent="+std::to_string(originalBytes));
         }
         if(!candidate.isolated&&candidate.vb)candidate.poseTag=PoseTag::mount(candidate.vb.Get());
         if(index==faceSlot&&candidate.model)
