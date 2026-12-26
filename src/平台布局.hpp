@@ -12,7 +12,7 @@ struct Geometry {
     int right() const {return width-15;}
     int keyX() const {return cut+14;}
     bool narrowHeader() const {return right()-keyX()<448;}
-    int nameX() const {return keyX()+(narrowHeader()?48:73);}
+    int nameX() const {return keyX()+(narrowHeader()?54:78);}
     int pixels(int v) const {return MulDiv(v,scale,96);}
     static Geometry measure(int w,int h,bool open,bool diagnostics=false) {
         Geometry a;

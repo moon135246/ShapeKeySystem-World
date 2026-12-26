@@ -48,6 +48,7 @@ void arrangeControls(){
     SendMessageW(h(Slot),WM_SETFONT,reinterpret_cast<WPARAM>(a.narrowHeader()?smallFont:font),FALSE);
     place(Slot,nameX,7,buttonX-nameX-5,25);
     combo(CharacterBox,nameX,37,buttonX-nameX-8);
+    place(Language,(cut-203)/2+58,5,93,24);
     place(MirrorButton,buttonX,7,111,25);
     place(ApplyTemplate,buttonX,37,111,25);
     arrangeTabs(a.width);

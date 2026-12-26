@@ -20,9 +20,11 @@ namespace {
 constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部",L"脸部"};
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
-    PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,
+    PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,Language,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,
     BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,LastControl=GainBox};
 platform::Registration registration;
+bool pageEnglish{},pageManaged{};
+const wchar_t* baseCaption[LastControl+1]{};
 platform::Geometry geometry;
 HINSTANCE module{};
 HWND game{},wnd{},viewport{},tip{};
@@ -143,8 +145,8 @@ std::wstring rowLabel(const EquippedRow&);
 std::wstring entryText(const KeyIndex& ix){
     const auto& row=outfit->rows[ix.row];const auto& k=row.mesh->keys[ix.key];
     if(ix.master())return std::wstring(opened.contains(ix.group->id)?L"▼  ":L"▶  ")+titleAt(ix).display(titleMode)+
-        L"  ×"+std::to_wstring(ix.group->members.size())+L"   ·  "+wide(armorLabel(row.id.first).name);
-    if(ix.child)return L"     └  "+rowLabel(row)+(linked::noDelta(*row.mesh,ix.key)?L"  ·  无位移":L"")+L"  ·  "+wide(k.name);
+        L"  ×"+std::to_wstring(ix.group->members.size())+L"   ·  "+lang::tr(wide(armorLabel(row.id.first).name).c_str());
+    if(ix.child)return L"     └  "+rowLabel(row)+(linked::noDelta(*row.mesh,ix.key)?L"  ·  无位移"_ui:L"")+L"  ·  "+wide(k.name);
     auto line=titleAt(ix).display(titleMode);
     if(outfit->rows.size()>1)line+=L"   ["+rowLabel(row)+L"]";
     return line;
@@ -167,14 +169,14 @@ void refreshCharacters(){
     SendMessageW(h(CharacterBox),CB_RESETCONTENT,0,0);
     for(int i=0;i<int(outfit->combined.size());++i){
         const auto& t=catalog::templates[i];
-        auto line=wide(t.label)+L"   "+std::to_wstring(outfit->combined[i].count)+L"/"+std::to_wstring(t.count);
+        auto line=lang::profile(wide(t.label))+L"   "+std::to_wstring(outfit->combined[i].count)+L"/"+std::to_wstring(t.count);
         if(i==character){
             int n=drivenCount(*outfit,*current,i);
-            if(n!=outfit->combined[i].count)line+=L"  · 已绑定 "+std::to_wstring(n);
+            if(n!=outfit->combined[i].count)line+=L"  · 已绑定 "_ui+std::to_wstring(n);
         }
         add(CharacterBox,line);
     }
-    if(character==-2)add(CharacterBox,L"混合方案 · 分网格跟随");
+    if(character==-2)add(CharacterBox,L"混合方案 · 分网格跟随"_ui);
     select(CharacterBox,character==-2?int(outfit->combined.size()):character);
     bool matched=catalog::suggested(outfit->combined,1)>=0;
     EnableWindow(h(CharacterBox),matched);EnableWindow(h(ApplyTemplate),matched);
@@ -198,8 +200,8 @@ bool mixedSources(const linked::Group& group){
     }
     return false;
 }
-bool eligible(const EquippedRow& row,const Key& k,int category,const std::wstring& term,const labels::Title& title){
-    if(!term.empty()&&labels::searchText(title.search()+L" "+wide(row.equipmentLabel)+L" "+wide(k.name)).find(term)==std::wstring::npos)return false;
+bool eligible(const EquippedRow& row,const Key& k,int category,const std::wstring& term,const labels::Title& title,bool gearMatch){
+    if(!term.empty()&&!gearMatch&&labels::searchText(title.search()+L" "+wide(row.equipmentLabel)+L" "+wide(k.name)).find(term)==std::wstring::npos)return false;
     if(!title.divider.empty())return category==0;
     static constexpr std::wstring_view groups[]={L"表情",L"脸型",L"身体",L"服装",L"头发",L"饰品",L"其他",L"ARKit",L"MMD"};
     if(category==17)return title.zh.empty()&&title.alias.empty();
@@ -217,12 +219,20 @@ bool eligible(const EquippedRow& row,const Key& k,int category,const std::wstrin
 }
 WSK_Target localTarget{};
 void sampleState(){
-    std::lock_guard guard(data->lock);current=data->effective;legacy=data->control;live=data->live;health=data->health;partIssue=data->partIssue;
-    localTarget={data->localId,data->localRevision};
+    {
+        std::lock_guard guard(data->lock);
+        current=data->effective;legacy=data->control;live=data->live;
+        health=data->health;partIssue=data->partIssue;
+        localTarget={data->localId,data->localRevision};
+    }
+    if(lang::english()){
+        if(auto en=lang::lookup(health))health=en;
+        partIssue=lang::fault(partIssue);
+    }
 }
 std::wstring emptyEquipment(const Outfit* outfit){
     if(!partIssue.empty())return partIssue;
-    if(!outfit)return L"等待猎人";
+    if(!outfit)return L"等待猎人"_ui;
     bool known=false,loading=false,mixed=false;ArmorLabel first;
     for(auto& slot:outfit->slots){
         if(!slot.resolved){loading=true;continue;}
@@ -231,19 +241,30 @@ std::wstring emptyEquipment(const Outfit* outfit){
         if(known&&first.id!=label.id)mixed=true;
         if(!known){first=std::move(label);known=true;}
     }
-    if(!known)return L"等待猎人或装备载入";
-    if(loading)return L"正在核对装备";
-    if(mixed)return L"混搭装备  ·  未检测到形态键";
-    if(first.id.empty())return L"当前装备未检测到形态键";
-    return wide(first.name+"  ·  "+first.id+"  ·  未检测到形态键");
+    if(!known)return L"等待猎人或装备载入"_ui;
+    if(loading)return L"正在核对装备"_ui;
+    if(mixed)return L"混搭装备  ·  未检测到形态键"_ui;
+    if(first.id.empty())return L"当前装备未检测到形态键"_ui;
+    return std::wstring(lang::tr(wide(first.name).c_str()))+L"  ·  "+wide(first.id)+L"  ·  "+L"未检测到形态键"_ui;
+}
+std::wstring meshName(const EquippedRow& row){
+    if(lang::english()&&row.mesh->materialName.empty())return L"Mesh "+std::to_wstring(row.mesh->ordinal+1);
+    return wide(row.meshLabel);
+}
+std::wstring gearCaption(const EquippedRow& row){
+    if(!lang::english())return wide(row.equipmentLabel);
+    auto armor=armorLabel(row.id.first);
+    auto text=std::wstring(lang::tr(wide(armor.name).c_str()))+L"  ·  "+meshName(row);
+    if(!armor.id.empty())text+=L"  ·  "+wide(armor.id);
+    return text;
 }
 void showKey(bool updateSource){
     const auto* m=mesh();const auto* k=key();const auto* edit=edited();
     if(updateSource&&!master()){
         auto row=selectedRow();
         if(!row&&outfit&&outfit->rows.size()==1)row=&outfit->rows.front();
-        equipmentCaption=row?wide(row->equipmentLabel):outfit&&!outfit->rows.empty()
-            ?std::to_wstring(outfit->rows.size())+L" 个带形态键的网格":emptyEquipment(outfit.get());
+        equipmentCaption=row?gearCaption(*row):outfit&&!outfit->rows.empty()
+            ?std::to_wstring(outfit->rows.size())+L" 个带形态键的网格"_ui:emptyEquipment(outfit.get());
         caption(Slot,equipmentCaption);
     }
     auto mode=current->mode.empty()?legacy->mode:current->mode;
@@ -255,23 +276,23 @@ void showKey(bool updateSource){
     EnableWindow(h(Slider),can);if(h(Source))EnableWindow(h(Source),m&&k&&m->relative);
     EnableWindow(h(Release),master()?current->masters.contains(ix->group->id):
         m&&k&&edit&&(m->relative?edit->manual.contains(k->name):edit->time.has_value()));
-    if(!master())caption(KeyTitle,k?((m->relative?L"":L"求值时间 · ")+titleAt(*selection()).display(titleMode)):L"请选择形态键");
-    if(!k){caption(Value,L"");if(h(Source)){caption(SourceLabel,L"原生信号");select(Source,-1);}return;}
+    if(!master())caption(KeyTitle,k?((m->relative?L"":L"求值时间 · "_ui)+titleAt(*selection()).display(titleMode)):L"请选择形态键"_ui);
+    if(!k){caption(Value,L"");if(h(Source)){caption(SourceLabel,L"原生信号"_ui);select(Source,-1);}return;}
     if(updateSource&&h(Source)){
         SendMessageW(h(Source),CB_DELETESTRING,SignalCount+2,0);
         int b=binding(k->name);
         auto ref=reference(*selectedRow(),k->name);
         bool mixed=master()&&mixedSources(*ix->group);
-        if(mixed)add(Source,L"各网格绑定不同 · 展开查看");
+        if(mixed)add(Source,L"各网格绑定不同 · 展开查看"_ui);
         else if(b>=catalog::ruleBase|| (ref&&ref->formula>=0)){
             const auto& r=b>=catalog::ruleBase?catalog::rules[b-catalog::ruleBase]:*ref;
-            add(Source,L"方案公式 · "+wide(r.name));
+            add(Source,L"方案公式 · "_ui+wide(r.name));
         }
         select(Source,m->relative?(mixed||b>=catalog::ruleBase?SignalCount+2:b+2):-1);
     }
     if(h(SourceLabel)){
         const int inherited=baseBinding(k->name);
-        caption(SourceLabel,inherited>=0&&binding(k->name)==-2?std::wstring(L"原生信号 · 继承")+signalSpecs[inherited].label:L"原生信号");
+        caption(SourceLabel,inherited>=0&&binding(k->name)==-2?std::wstring(L"原生信号 · 继承"_ui)+lang::tr(signalSpecs[inherited].label):L"原生信号"_ui);
     }
     float lo=master()?ix->group->low:m->relative?k->low:m->keys.front().frame;
     float hi=master()?ix->group->high:m->relative?k->high:m->keys.back().frame;
@@ -299,12 +320,12 @@ void showKey(bool updateSource){
         auto& g=*ix->group;
         auto it=current->masters.find(g.id);
         if(it!=current->masters.end()&&mode!="off"&&!external&&!summary.allPinned())v=it->second;
-        auto info=summary.allPinned()?L"全部独立 · 展开后恢复跟随":summary.mixed?L"各网格不同":L"总值";
+        auto info=summary.allPinned()?L"全部独立 · 展开后恢复跟随"_ui:summary.mixed?L"各网格不同"_ui:L"总值"_ui;
         caption(KeyTitle,titleAt(*ix).display(titleMode)+L"  ·  "+info);
         auto armor=armorLabel(rowId().first);
-        equipmentCaption=wide(armor.name)+L"  ·  "+std::to_wstring(summary.count)+L" 个网格";
+        equipmentCaption=std::wstring(lang::tr(wide(armor.name).c_str()))+L"  ·  "+std::to_wstring(summary.count)+L" 个网格"_ui;
         if(!armor.id.empty())equipmentCaption+=L"  ·  "+wide(armor.id);
-        if(summary.pins)equipmentCaption+=L"  ·  "+std::to_wstring(summary.pins)+L" 独立";
+        if(summary.pins)equipmentCaption+=L"  ·  "+std::to_wstring(summary.pins)+L" 独立"_ui;
         caption(Slot,equipmentCaption);
     }
     int pos=hi>lo?int(std::lround(1000*std::clamp((v-lo)/(hi-lo),0.f,1.f))):0;
@@ -315,7 +336,7 @@ void showKey(bool updateSource){
 struct KeyChoice {RowId row;std::string name;bool child=false;};
 KeyChoice selectedKey(){return key()?KeyChoice{rowId(),key()->name,selection()->child}:KeyChoice{};}
 std::wstring rowLabel(const EquippedRow& r){
-    return std::wstring(partNames[r.part])+L" · "+wide(r.meshLabel);
+    return std::wstring(lang::tr(partNames[r.part]))+L" · "+meshName(r);
 }
 void fillKeys(KeyChoice prefer={}){
     if(prefer.name.empty())prefer=selectedKey();
@@ -327,10 +348,16 @@ void fillKeys(KeyChoice prefer={}){
     auto term=labels::searchText(label(h(Search)));int category=sel(Category);
     int chosen=-1,preferred=-1,best=-1;
     size_t matched=0;
+    std::array<bool,modelSlots> gearMatch{};
+    if(outfit&&!term.empty())for(size_t i=0;i<modelSlots;i++){
+        auto zh=wide(armorLabel(outfit->slots[i].path).name);
+        auto en=lang::lookup(zh);
+        gearMatch[i]=en&&labels::searchText(en).find(term)!=std::wstring::npos;
+    }
     if(outfit)for(auto& group:outfit->channels.groups){
         auto hit=std::find_if(group.members.begin(),group.members.end(),[&](auto a){
             const auto& r=outfit->rows[a.row];
-            return eligible(r,r.mesh->keys[a.key],category,term,titles[a.row][a.key]);
+            return eligible(r,r.mesh->keys[a.key],category,term,titles[a.row][a.key],gearMatch[r.part]);
         });
         if(hit==group.members.end())continue;
         ++matched;
@@ -382,10 +409,10 @@ void reloadSlots(){
 #include "联机面板.inc"
 void refreshStatus(){
     bool dirty=false,failed=false;{std::lock_guard guard(data->lock);dirty=data->dirty;failed=data->loadFailed;}
-    caption(SaveState,skin::appearance.unsaved()?L"主题仅本次生效":failed?L"原方案读取失败":dirty?L"有未保存的修改":L"方案已同步");
-    const wchar_t* modeLabel=L"等待驱动";
+    caption(SaveState,skin::appearance.unsaved()?L"主题仅本次生效"_ui:failed?L"原方案读取失败"_ui:dirty?L"有未保存的修改"_ui:L"方案已同步"_ui);
+    const wchar_t* modeLabel=L"等待驱动"_ui;
     constexpr const wchar_t* modeNames[]={L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"已暂停"};
-    for(int i=1;i<6;++i)if(live.mode==modes[i])modeLabel=modeNames[i-1];
+    for(int i=1;i<6;++i)if(live.mode==modes[i])modeLabel=lang::tr(modeNames[i-1]);
     caption(LiveMode,health.empty()?modeLabel:health);
     if(partIssue!=lastIssue){tell(partIssue);lastIssue=partIssue;}
     if(!expanded)return;
@@ -403,34 +430,34 @@ void refreshStatus(){
         if(!live.face||!live.available[BlinkL+side])return L"—";
         return std::to_wstring(int(live.blinkPeaks[side]*100+.5f))+L"%";
     };
-    caption(BlinkPeak,region==GainBlink?L"峰值 左"+peak(0)+L" 右"+peak(1):L"自动表情 · 当前方案");
-    std::wstring str=live.mode=="auto"?L"等待原生脸部信号":L"自动表情模式可查看原生信号";
+    caption(BlinkPeak,region==GainBlink?L"峰值 左"_ui+peak(0)+L" 右"_ui+peak(1):L"自动表情 · 当前方案"_ui);
+    std::wstring str=live.mode=="auto"?L"等待原生脸部信号"_ui:L"自动表情模式可查看原生信号"_ui;
     if(live.face){
         int ch=-1;
         if(auto k=key()){ch=binding(k->name);if(ch==-2)ch=baseBinding(k->name);}
         if(ch>=0){
-            str=ch>=catalog::ruleBase?L"角色方案公式":std::wstring(signalSpecs[ch].label);
+            str=ch>=catalog::ruleBase?L"角色方案公式"_ui:std::wstring(lang::tr(signalSpecs[ch].label));
             auto value=signalValue(ch,live,tongueWeight(live,edited(),rowId()),edited());
-            str+=L" · ";str+=value?std::to_wstring(std::lround(*value*100))+L"%":L"采集中或缺少对应骨骼";
-        }else str=L"已读到 "+std::to_wstring(live.available.count())+L" 路原生信号";
+            str+=L" · ";str+=value?std::to_wstring(std::lround(*value*100))+L"%":L"采集中或缺少对应骨骼"_ui;
+        }else str=L"已读到 "_ui+std::to_wstring(live.available.count())+L" 路原生信号"_ui;
     }
     auto selected=key();
     bool mixed=master()&&mixedSources(*selection()->group);
-    if(mixed)str=L"各网格绑定不同，展开后可单独修改";
+    if(mixed)str=L"各网格绑定不同，展开后可单独修改"_ui;
     bool tongue=selected&&!mixed&&binding(selected->name)==TongueCue;
     ShowWindow(h(Calibrate),tongue?SW_HIDE:SW_SHOWNA);
     ShowWindow(h(PreviewTongue),tongue?SW_SHOWNA:SW_HIDE);ShowWindow(h(MarkTongue),tongue?SW_SHOWNA:SW_HIDE);
     if(tongue){
         const auto* row=edited();bool marked=row&&row->tongueCue;
-        caption(MarkTongue,marked?L"清除动作帧":L"记住动作帧");
+        caption(MarkTongue,marked?L"清除动作帧"_ui:L"记住动作帧"_ui);
         EnableWindow(h(MarkTongue),live.mode=="auto"&&(marked||live.motion!=UINT_MAX));
         bool manual=master()?current->masters.contains(selection()->group->id)||allPinned(*selection()->group):hasManual(*mesh(),*selected,row);
         EnableWindow(h(PreviewTongue),live.mode=="auto"&&!manual);
-        if(marked)str=L"已记动作 "+std::to_wstring(row->tongueCue->motion)+L" · 第 "+std::to_wstring(int(row->tongueCue->frame))+L" 帧";
-        else if(live.motion!=UINT_MAX)str=L"当前动作 "+std::to_wstring(live.motion)+L" · "+std::to_wstring(int(live.frame))+L" 帧";
-        else str=L"可试播，等待原生动作帧";
-        if(manual)str=L"手动预览中 · 恢复跟随后可试播";
-        caption(SourceLabel,L"伸舌 · 自定动作触发");
+        if(marked)str=L"已记动作 "_ui+std::to_wstring(row->tongueCue->motion)+L" · 第 "_ui+std::to_wstring(int(row->tongueCue->frame))+L" 帧"_ui;
+        else if(live.motion!=UINT_MAX)str=L"当前动作 "_ui+std::to_wstring(live.motion)+L" · "+std::to_wstring(int(live.frame))+L" 帧"_ui;
+        else str=L"可试播，等待原生动作帧"_ui;
+        if(manual)str=L"手动预览中 · 恢复跟随后可试播"_ui;
+        caption(SourceLabel,L"伸舌 · 自定动作触发"_ui);
     }
     EnableWindow(h(Calibrate),live.mode=="auto"&&live.face);caption(Stats,str);
 }
@@ -459,7 +486,7 @@ void adjustGain(int value){
     if(!expanded||diagnostic||!current||current->blinkScope.empty()||value==current->percent(part)
        ||!IsWindowEnabled(h(BlinkScale))||value<(part?0:blinkMin)||value>(part?gainMax:blinkMax))return;
     if(edit(false,[&](Profile& p){p.setPercent(current->blinkScope,part,value);})){
-        tell(value==100?L"当前幅度已恢复默认":L"仅调整当前方案的自动表情，保存后沿用");
+        tell(value==100?L"当前幅度已恢复默认"_ui:L"仅调整当前方案的自动表情，保存后沿用"_ui);
         InvalidateRect(h(BlinkScale),nullptr,FALSE);refreshStatus();
     }
 }
@@ -468,7 +495,7 @@ void changeWeight(){
     auto k=key();auto m=mesh();if(!k||!m)return;
     auto selected=selection();if(!selected)return;
     auto group=selected->master()?selected->group:nullptr;
-    if(group&&allPinned(*group)){tell(L"全部网格已独立，请展开后恢复跟随。");return;}
+    if(group&&allPinned(*group)){tell(L"全部网格已独立，请展开后恢复跟随。"_ui);return;}
     const auto* previous=edited();
     bool alreadyManual=group?current->masters.contains(group->id):previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
     float lo=m->relative?k->low:m->keys.front().frame,hi=m->relative?k->high:m->keys.back().frame;
@@ -492,7 +519,7 @@ void changeWeight(){
         }
         if(!alreadyManual)InvalidateRect(h(Keys),nullptr,FALSE);
         InvalidateRect(h(Slider),nullptr,FALSE);
-        syncMode();tell(L"手动预览中");showKey(false);refreshStatus();
+        syncMode();tell(L"手动预览中"_ui);showKey(false);refreshStatus();
     }
 }
 void release(){
@@ -501,7 +528,7 @@ void release(){
         if(master())p.masters.erase(selection()->group->id);
         else{auto& r=p.rows[rowId()];if(mesh()->relative)r.manual.erase(k->name);else r.time.reset();}
     })){
-        fillKeys();tell(L"已恢复跟随");refreshStatus();
+        fillKeys();tell(L"已恢复跟随"_ui);refreshStatus();
     }
 }
 void setBinding(){
@@ -521,13 +548,13 @@ void setBinding(){
             if(!master())r.manual.erase(item.name);
         });
         if(b>=0)p.mode="auto";
-    })){syncMode();refreshCharacters();fillKeys();tell(L"绑定已应用，保存方案后下次启动生效。");refreshStatus();}
+    })){syncMode();refreshCharacters();fillKeys();tell(L"绑定已应用，保存方案后下次启动生效。"_ui);refreshStatus();}
 }
 void useTemplate(bool automatic){
     int active=outfit->savedChoice(*current);
     int next=automatic?catalog::suggested(outfit->combined,1,active):sel(CharacterBox);
     if(next<0||next>=int(outfit->combined.size())||!outfit->combined[next].score()){
-        refreshCharacters();tell(L"当前装备没有可驱动的匹配键。");return;
+        refreshCharacters();tell(L"当前装备没有可驱动的匹配键。"_ui);return;
     }
     if(edit(false,[&](Profile& p){
         for(const auto& row:outfit->rows){
@@ -541,8 +568,8 @@ void useTemplate(bool automatic){
         p.mode="auto";
     })){
         character=next;refreshCharacters();syncMode();fillKeys();
-        tell((automatic?std::wstring(L"已自动识别 "):std::wstring(L"已套用 "))+wide(catalog::templates[next].label)
-             +L" · 绑定 "+std::to_wstring(drivenCount(*outfit,*current,next))+L" 项");
+        tell((automatic?std::wstring(L"已自动识别 "_ui):std::wstring(L"已套用 "_ui))+lang::profile(wide(catalog::templates[next].label))
+             +L" · 绑定 "_ui+std::to_wstring(drivenCount(*outfit,*current,next))+L" 项"_ui);
         refreshStatus();
     }
 }
@@ -583,6 +610,7 @@ void changeAppearance(int id){
     }
     refreshStatus();
 }
+void updateLanguage();
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
     case WM_PRINTCLIENT:{RECT r{};GetClientRect(w,&r);drawPanel(reinterpret_cast<HDC>(wp),r);return 0;}
@@ -613,9 +641,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_CLOSE:if(!embedded)hide();return 0;
     case WM_DESTROY:releaseCanvas(w);break;
     case WM_TIMER:{
+        if(ready)updateLanguage();
         if(embedded&&ready)refreshHubVisibility();
         if(ready&&(embedded?shownInHub:IsWindowVisible(wnd))){
-            caption(MirrorButton,mirror::showing()?L"关闭表情镜":L"打开表情镜");
+            caption(MirrorButton,mirror::showing()?L"关闭表情镜"_ui:L"打开表情镜"_ui);
             bool faceActive=live.mode=="auto"&&live.face;
             sampleState();reloadSlots();
             if(activeTab==TabFace&&(updateTitles()||titleMode!=skin::appearance.keyNames()))fillKeys();
@@ -632,6 +661,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_COMMAND:{
         if(!ready||arranging)return 0;
         int id=LOWORD(wp),ev=HIWORD(wp);
+        if(id==Language&&ev==BN_CLICKED){
+            if(!lang::bound.load())skin::appearance.switchLanguage();
+            updateLanguage();return 0;
+        }
         if(id==GainBox&&ev==CBN_SELCHANGE){
             bool blink=sel(GainBox)==GainBlink;
             SendMessageW(h(BlinkScale),TBM_SETRANGE,TRUE,MAKELONG(blink?blinkMin:0,blink?blinkMax:gainMax));
@@ -645,8 +678,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         if(!embedded&&id==ClosePanel&&ev==BN_CLICKED)hide();
         if(id==MirrorButton&&ev==BN_CLICKED){
             try{mirror::toggle(game,embedded?GetAncestor(wnd,GA_ROOT):wnd,mirrorDpi(),data->file.parent_path());}
-            catch(...){tell(L"表情镜窗口启动失败");}
-            caption(MirrorButton,mirror::showing()?L"关闭表情镜":L"打开表情镜");
+            catch(...){tell(L"表情镜窗口启动失败"_ui);}
+            caption(MirrorButton,mirror::showing()?L"关闭表情镜"_ui:L"打开表情镜"_ui);
         }
         if(id==ClearSearch&&ev==BN_CLICKED)SetWindowTextW(h(Search),L"");
         if(id==Keys&&ev==LBN_SELCHANGE)showKey(true);
@@ -684,13 +717,13 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
                     auto& cue=p.rows[row.id].tongueCue;
                     if(clear)cue.reset();else if(live.motion!=UINT_MAX)cue=MotionCue{live.motion,live.frame};
                 });
-            })){tell(L"伸舌动作帧已更新。保存方案后，下次进入游戏会沿用。");refreshStatus();}
+            })){tell(L"伸舌动作帧已更新。保存方案后，下次进入游戏会沿用。"_ui);refreshStatus();}
         }
         if(id==Calibrate&&ev==BN_CLICKED){
             {std::lock_guard guard(data->lock);++data->neutralRequest;}
-            tell(L"已请求重采中性脸。采集时请保持自然表情约一秒。");
+            tell(L"已请求重采中性脸。采集时请保持自然表情约一秒。"_ui);
         }
-        if(id==Mode&&ev==CBN_SELCHANGE){int i=sel(Mode);if(i>=0&&i<6){edit(false,[&](Profile& p){p.mode=modes[i];});tell(L"驱动模式已切换。");refreshStatus();}}
+        if(id==Mode&&ev==CBN_SELCHANGE){int i=sel(Mode);if(i>=0&&i<6){edit(false,[&](Profile& p){p.mode=modes[i];});tell(L"驱动模式已切换。"_ui);refreshStatus();}}
         return 0;}
     case WM_CTLCOLORSTATIC:{
         int id=GetDlgCtrlID(reinterpret_cast<HWND>(lp));auto dc=reinterpret_cast<HDC>(wp);
@@ -726,30 +759,46 @@ HWND child(const wchar_t* type,const wchar_t* text,DWORD style,int id,int x,int 
     if(embedded&&(style&WS_TABSTOP))SetWindowSubclass(item,focusScroll,2,0);
     return item;
 }
+void populateCategory(){
+    SendMessageW(h(Category),CB_RESETCONTENT,0,0);
+    for(auto s:{L"全部形态键",L"当前角色方案",L"眼部与视线",L"眉部",L"口部",L"已绑定信号",L"有手动权重",L"鼻部与面颊",L"表情",L"脸型",L"身体",L"服装",L"头发",L"饰品",L"其他",L"ARKit",L"MMD",L"未翻译"})add(Category,lang::tr(s));
+}
+void populateAdvanced(){
+    for(int id:{Source,Mode,GainBox})SendMessageW(h(id),CB_RESETCONTENT,0,0);
+    add(Source,L"沿用原配置"_ui);add(Source,L"不绑定"_ui);
+    for(auto& spec:signalSpecs)add(Source,lang::tr(spec.label));
+    for(auto s:{L"沿用原配置",L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"暂停并还原"})add(Mode,lang::tr(s));
+    for(auto label:{L"眨眼幅度",L"眉毛幅度",L"睁眼与眯眼",L"视线幅度",L"口型幅度",L"嘴角幅度"})add(GainBox,lang::tr(label));
+}
 void widgets(bool detailsOnly=false){
     auto stat=[](const wchar_t* text,int id,int x,int y,int width,int height=20){
-        return child(L"STATIC",text,SS_NOPREFIX|SS_LEFTNOWORDWRAP|SS_ENDELLIPSIS,id,x,y,width,height);};
+        return child(L"STATIC",lang::tr(text),SS_NOPREFIX|SS_LEFTNOWORDWRAP|SS_ENDELLIPSIS,id,x,y,width,height);};
     auto combo=[](int id,int x,int y,int width){
         auto box=child(L"COMBOBOX",L"",CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS|WS_VSCROLL|WS_TABSTOP,id,x,y,width,300);
         if(!embedded)SendMessageW(box,CB_SETITEMHEIGHT,(WPARAM)-1,px(22));
         SetWindowSubclass(box,paintControl,1,0);return box;};
     auto button=[](int id,const wchar_t* t,int x,int y,int width,int height=28){
-        return child(L"BUTTON",t,BS_OWNERDRAW|WS_TABSTOP,id,x,y,width,height);};
+        baseCaption[id]=t;
+        return child(L"BUTTON",id==Language?t:lang::tr(t),BS_OWNERDRAW|WS_TABSTOP,id,x,y,width,height);};
     if(!detailsOnly){
         for(int i=TabFace;i<=TabFiles;++i)button(i,tabTitles[i-TabFace],0,0,10,32);
         if(!embedded)arrangeTabs(panelWidth);
+        button(Language,lang::target(),260,20,91,29);
         button(MirrorButton,L"打开表情镜",363,20,104,29);
         button(NameMode,L"中文",311,158,79,23);
         stat(L"",LiveMode,504,27,54);
         if(!embedded){
-            const auto label=std::wstring(platform::popupKeyName)+L"   收起";
-            button(ClosePanel,label.c_str(),565,22,77,25);
+            const auto label=std::wstring(platform::popupKeyName)+L"   收起"_ui;
+            button(ClosePanel,L"",565,22,84,25);caption(ClosePanel,label);
         }
-        auto slot=child(L"STATIC",L"等待装备载入形态键",SS_NOTIFY|SS_NOPREFIX|SS_ENDELLIPSIS,Slot,101,82,533,20);
+        auto slot=child(L"STATIC",L"等待装备载入形态键"_ui,SS_NOTIFY|SS_NOPREFIX|SS_ENDELLIPSIS,Slot,101,82,533,20);
         tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
             CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,wnd,nullptr,nullptr,nullptr);
         TOOLINFOW info{sizeof(info)};info.hwnd=wnd;info.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
         info.uId=reinterpret_cast<UINT_PTR>(slot);info.lpszText=LPSTR_TEXTCALLBACKW;
+        SendMessageW(tip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&info));
+        info.uId=reinterpret_cast<UINT_PTR>(h(Language));
+        static wchar_t languageTip[]=L"语言 / Language";info.lpszText=languageTip;
         SendMessageW(tip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&info));
         combo(CharacterBox,101,108,422);
         if(!embedded)SendMessageW(h(CharacterBox),CB_SETDROPPEDWIDTH,px(422),0);
@@ -758,7 +807,7 @@ void widgets(bool detailsOnly=false){
         child(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,Search,298,190,191,20);
         SendMessageW(h(Search),EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(4),px(3)));
         button(ClearSearch,L"清空",493,189,37,21);combo(Category,537,187,104);
-        for(auto s:{L"全部形态键",L"当前角色方案",L"眼部与视线",L"眉部",L"口部",L"已绑定信号",L"有手动权重",L"鼻部与面颊",L"表情",L"脸型",L"身体",L"服装",L"头发",L"饰品",L"其他",L"ARKit",L"MMD",L"未翻译"})add(Category,s);
+        populateCategory();
         select(Category,0);
         for(int i=0;i<4;++i)button(ZoneBrow+i,skin::zoneLabels[i],19+(i%2)*92,356+(i/2)*28,88,23);
         child(L"LISTBOX",L"",LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_TABSTOP,Keys,226,219,415,188);
@@ -779,15 +828,12 @@ void widgets(bool detailsOnly=false){
     if(embedded&&!expanded)return;
     stat(L"原生信号",SourceLabel,19,559,362);stat(L"驱动模式",ModeLabel,391,559,249);
     combo(Source,19,579,362);combo(Mode,391,579,250);
-    add(Source,L"沿用原配置");add(Source,L"不绑定");
-    for(auto& spec:signalSpecs)add(Source,spec.label);
-    for(auto s:{L"沿用原配置",L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"暂停并还原"})add(Mode,s);
     button(NetworkView,L"同场诊断",332,610,97,27);
     button(PrevHunter,L"上一位",495,554,68,24);button(NextHunter,L"下一位",573,554,68,24);
     stat(L"",Stats,19,618,300);button(Calibrate,L"重采中性脸",544,610,97,27);
     button(PreviewTongue,L"试播伸舌",439,610,98,27);button(MarkTongue,L"记住动作帧",544,610,97,27);
     combo(GainBox,19,649,113);
-    for(auto label:{L"眨眼幅度",L"眉毛幅度",L"睁眼与眯眼",L"视线幅度",L"口型幅度",L"嘴角幅度"})add(GainBox,label);
+    populateAdvanced();
     select(GainBox,GainBlink);
     stat(L"100%",BlinkLabel,137,654,49);
     child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,BlinkScale,188,649,170,25);
@@ -805,7 +851,7 @@ void advancedLayout(bool open){
         widgets(true);
         for(int id=Slot;id<=LastControl;id++)if(additionalControl(id)&&!h(id)){
             for(int j=Slot;j<=LastControl;j++)if(additionalControl(j)&&h(j))DestroyWindow(h(j));
-            expanded=diagnostic=false;tell(L"无法展开高级设置，请重试。");return;
+            expanded=diagnostic=false;tell(L"无法展开高级设置，请重试。"_ui);return;
         }
         syncMode();
     }
@@ -814,14 +860,14 @@ void advancedLayout(bool open){
         std::lock_guard guard(data->lock);data->wantNetwork=false;data->network.reset();
     }else data->wantNetwork=!embedded||shownInHub;
     if(h(NetworkView)){
-        caption(NetworkView,diagnostic?L"返回设置":L"同场诊断");
+        caption(NetworkView,diagnostic?L"返回设置"_ui:L"同场诊断"_ui);
         if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(644),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         ShowWindow(h(NetworkView),open?SW_SHOWNA:SW_HIDE);
         for(int id:{PrevHunter,NextHunter})ShowWindow(h(id),diagnostic?SW_SHOWNA:SW_HIDE);
         for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save,GainBox,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault})
             ShowWindow(h(id),open&&!diagnostic?SW_SHOWNA:SW_HIDE);
     }
-    caption(Advanced,open?L"收起高级设置":L"展开高级设置");
+    caption(Advanced,open?L"收起高级设置"_ui:L"展开高级设置"_ui);
     if(embedded){
         layoutHub(open);
         if(ready){showKey(true);refreshStatus();}
@@ -838,6 +884,37 @@ void advancedLayout(bool open){
         mirror::layout::topWithin(g,mon.rcWork,pos.top,height):std::max(mon.rcWork.top,std::min(pos.top,mon.rcWork.bottom-height));
     SetWindowPos(wnd,nullptr,pos.left,top,rect.right-rect.left,height,SWP_NOZORDER|SWP_NOACTIVATE);
     InvalidateRect(wnd,nullptr,FALSE);if(ready){showKey(true);refreshStatus();}
+}
+// Keep the native controls, input state and trial weights when relabeling.
+void updateLanguage(){
+    bool managed=lang::bound.load(),english=lang::english();
+    if(!ready||(pageManaged==managed&&pageEnglish==english))return;
+    pageManaged=managed;pageEnglish=english;
+    ShowWindow(h(Language),managed?SW_HIDE:SW_SHOWNA);
+    caption(Language,lang::target());
+    SetWindowTextW(wnd,L"世界形态键"_ui);
+    if(viewport)SetWindowTextW(viewport,english?L"Shape Key System":platform::displayName);
+    SendMessageW(tip,TTM_POP,0,0);
+    for(int id=Slot;id<=LastControl;id++)
+        if(id!=Language&&baseCaption[id]&&h(id))caption(id,lang::tr(baseCaption[id]));
+    if(!embedded)caption(ClosePanel,std::wstring(platform::popupKeyName)+L"   收起"_ui);
+    caption(MirrorButton,mirror::showing()?L"关闭表情镜"_ui:L"打开表情镜"_ui);
+    caption(Advanced,expanded?L"收起高级设置"_ui:L"展开高级设置"_ui);
+    int category=sel(Category);
+    populateCategory();select(Category,category);
+    if(h(Mode)){
+        caption(NetworkView,diagnostic?L"返回设置"_ui:L"同场诊断"_ui);
+        caption(ModeLabel,L"驱动模式"_ui);
+        int gain=sel(GainBox);
+        populateAdvanced();syncMode();select(GainBox,gain);
+    }
+    sampleState();
+    auto top=SendMessageW(h(Keys),LB_GETTOPINDEX,0,0);
+    refreshCharacters();fillKeys();
+    SendMessageW(h(Keys),LB_SETTOPINDEX,top,0);
+    tell(partIssue);refreshStatus();
+    if(tools)tools->relabel();
+    RedrawWindow(wnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
 }
 #include "平台页面.inc"
 }

@@ -30,6 +30,10 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tools\package.ps1 
 
 脚本会核对依赖摘要、DLL 架构和版本，按明确的文件清单复制产物，并重新打开 ZIP 逐一校验路径和内容。构建使用 `/Brepro`，归档顺序和时间固定。不同编译器、SDK 或压缩实现可能生成不同的二进制和压缩结果。请先用发布页上的校验文件核对下载包，再按同一标签下的 `发布/SHA256.txt` 核对解压内容。
 
+## 双语界面回归
+
+在仓库根目录运行 tools\test-language.cmd。默认输出目录是 build\tests\language，也可将独立测试输出目录的绝对路径作为第一个参数传入。测试程序会创建隐藏的原生面板，在该目录的 fixture 子目录生成合成配置并输出面板 PNG。测试覆盖独立切换、旧版平台、绑定失败、忙后重试、语言通知、页面重建与注销回退，无需游戏、Hub 或用户配置。
+
 ## 核对正式安装包
 
 把两个发布附件放在同一目录，在该目录的 PowerShell 运行以下命令。相等时结果为 `True`。

@@ -1,5 +1,6 @@
 #pragma once
 #include "角色方案.hpp"
+#include "界面语言.hpp"
 #include <atomic>
 #include <memory>
 
@@ -62,6 +63,12 @@ struct Title {
     W raw,zh,category,section,divider,alias,note;
     bool duplicate=false;
     W display(int mode,const W& custom={})const{
+        // In English prefer user aliases, then the model key. Raw and
+        // bilingual modes remain explicit choices.
+        if(mode==0&&lang::english()){
+            if(!divider.empty())return divider;
+            return custom.empty()?(alias.empty()?raw:alias):custom;
+        }
         auto& text=custom.empty()?(alias.empty()?zh:alias):custom;
         if(!divider.empty()){
             if(mode==1||zh.empty())return divider;
@@ -78,7 +85,7 @@ struct Title {
         if(!alias.empty()&&alias!=raw)result+=L"\n"+alias;
         if(!custom.empty()&&custom!=raw)result+=L"\n"+custom;
         if(!zh.empty()&&zh!=custom&&zh!=raw)result+=L"\n"+zh;
-        if(!category.empty())result+=L"  ·  "+category;
+        if(!category.empty()){result+=L"  ·  ";result+=lang::tr(category.c_str());}
         if(!section.empty())result+=L"  /  "+section;
         if(!note.empty())result+=L"\n"+note;
         return result;
@@ -122,5 +129,5 @@ struct Bank{
 inline std::atomic<std::shared_ptr<const Bank>> shared{std::make_shared<Bank>()};
 inline std::atomic<bool> reload{},failed{};
 inline constexpr const wchar_t* modes[]={L"中文",L"原名",L"双语"};
-inline W formatMode(int mode){return W(modes[mode])+L"  ⇄";}
+inline W formatMode(int mode){return W(mode==0&&lang::english()?L"Auto":lang::tr(modes[mode]))+L"  ⇄";}
 }

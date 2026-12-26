@@ -93,26 +93,26 @@ void drawPanel(HDC target,RECT invalid){
         }
         line(dc,px(5),px(4),px(655),px(4),tone.edge);
         line(dc,px(1),px(69),px(659),px(69),tone.ochre);
-        textAt(65,13,200,14,L"World ShapeKeys",brandFont,tone.brass);
-        textAt(63,26,250,33,L"世界形态键",titleFont,tone.ink);
+        textAt(65,13,190,14,pageEnglish?L"MONSTER HUNTER: WORLD":L"World ShapeKeys",brandFont,tone.brass);
+        textAt(63,26,190,33,L"世界形态键"_ui,titleFont,tone.ink);
         textAt(482,22,19,25,L"✧",strongFont,live.mode=="auto"&&live.face?tone.jade:tone.soft);
         line(dc,px(560),px(28),px(560),px(42),tone.edge);
         // The standalone header stays fixed above the page tabs.
         OffsetViewportOrgEx(dc,0,px(34),nullptr);
         glyph(dc,Glyph::Shield,px(19),px(84),px(13),tone.muted);
-        textAt(39,78,59,25,outfit&&outfit->savePreview?L"存档预览":L"当前装备",smallFont,tone.muted);
+        textAt(39,78,59,25,outfit&&outfit->savePreview?L"存档预览"_ui:L"当前装备"_ui,smallFont,tone.muted);
         glyph(dc,Glyph::Book,px(19),px(115),px(13),tone.muted);
-        textAt(39,108,59,25,L"角色方案",smallFont,tone.muted);
+        textAt(39,108,59,25,L"角色方案"_ui,smallFont,tone.muted);
         line(dc,px(19),px(148),px(641),px(148),tone.rule);
         line(dc,px(211),px(159),px(211),px(407),tone.rule);
-        textAt(19,158,13,24,L"◆",smallFont,tone.brass);textAt(31,158,140,24,L"面部区域",headingFont,tone.ink);
-        textAt(226,158,13,24,L"◆",smallFont,tone.brass);textAt(238,158,140,24,L"形态键",headingFont,tone.ink);
+        textAt(19,158,13,24,L"◆",smallFont,tone.brass);textAt(31,158,140,24,L"面部区域"_ui,headingFont,tone.ink);
+        textAt(226,158,13,24,L"◆",smallFont,tone.brass);textAt(238,158,140,24,L"形态键"_ui,headingFont,tone.ink);
         auto face=faceRect();RECT intersect{};OffsetRect(&face,0,-px(34));
         if(portrait)portrait->draw(dc,face,zoneForCategory(sel(Category)),hoverZone);
         auto search=logical(226,187,305,25);fill(dc,search,tone.field);border(dc,search,tone.edge);
-        textAt(234,187,65,25,L"⌕  搜索键名",smallFont,tone.muted);
+        textAt(234,187,65,25,L"⌕  搜索键名"_ui,smallFont,tone.muted);
         auto weight=logical(19,421,622,72);fill(dc,weight,tone.card);border(dc,weight,tone.edge);
-        textAt(32,431,80,28,L"当前形态键",smallFont,tone.muted);
+        textAt(32,431,80,28,L"当前形态键"_ui,smallFont,tone.muted);
         if(expanded)line(dc,px(19),px(549),px(641),px(549),tone.rule);
         OffsetViewportOrgEx(dc,0,-px(34),nullptr);
         if(diagnostic&&invalid.bottom>=px(583))drawNetwork(dc);
@@ -121,11 +121,11 @@ void drawPanel(HDC target,RECT invalid){
         const int x=embedded?15:19,y=embedded?geometry.advancedY+133:718;
         const int right=embedded?geometry.right():641;
         line(dc,px(x),px(y-6),px(right),px(y-6),tone.rule);
-        type(dc,logical(x,y,49,25),L"主界面",font,tone.ink);
-        type(dc,logical(x+166,y,49,25),L"表情镜",font,tone.ink);
+        type(dc,logical(x,y,49,25),L"主界面"_ui,font,tone.ink);
+        type(dc,logical(x+166,y,49,25),L"表情镜"_ui,font,tone.ink);
         int boundary=embedded?right-232:413;
         if(boundary-x>=391)
-            type(dc,logical(x+319,y,72,25),L"配色自动保存",smallFont,tone.muted);
+            type(dc,logical(x+319,y,72,25),L"配色自动保存"_ui,smallFont,tone.muted);
         line(dc,px(boundary),px(y+5),px(boundary),px(y+20),tone.edge);
     }
     if(invalid.top<px(104))fill(dc,logical(1,70,(embedded?geometry.width:panelWidth)-2,34),tone.header);
@@ -144,7 +144,7 @@ void focusBorder(HDC dc,RECT r){
 void zoneIcon(HDC dc,RECT r,int zone,COLORREF color){
     using namespace Gdiplus;
     Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
-    g.TranslateTransform(float(r.left+px(20)),float((r.top+r.bottom)/2-px(7)));
+    g.TranslateTransform(float(r.left+px(pageEnglish?14:20)),float((r.top+r.bottom)/2-px(7)));
     g.ScaleTransform(px(14)/24.f,px(14)/24.f);
     Pen p(Color(GetRValue(color),GetGValue(color),GetBValue(color)),1.7f);
     if(zone==0){g.DrawBezier(&p,2,14,12,6,12,8,22,13);g.DrawLine(&p,4,16,10,13);}
@@ -161,6 +161,28 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     const bool light=appearance.panelLight();
     if(d.CtlType==ODT_BUTTON){
         int id=int(d.CtlID);
+        if(id==Language){
+            fill(dc,r,tone.header);
+            auto ink=chosen?tone.ink:tone.brass;
+            int mid=(r.top+r.bottom)/2, cx=r.left+px(17), radius=px(7);
+            {
+                using namespace Gdiplus;
+                Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+                int x=r.left+1,y=r.top+1,right=r.right-2,bottom=r.bottom-2,cut=px(6);
+                Point edge[]={{x,y},{right,y},{right,bottom-cut},{right-cut,bottom},{x,bottom}};
+                SolidBrush paper(rgb(chosen?tone.active:tone.field));
+                Pen frame(rgb(chosen||focus?ink:tone.edge),float(std::max(1,px(1))));
+                g.FillPolygon(&paper,edge,5);g.DrawPolygon(&frame,edge,5);
+                Pen globe(rgb(ink),std::max(1.f,dpi/90.f));
+                g.DrawEllipse(&globe,cx-radius,mid-radius,radius*2,radius*2);
+                g.DrawEllipse(&globe,cx-radius/2,mid-radius,radius/2*2,radius*2);
+                g.DrawLine(&globe,cx-radius,mid,cx+radius,mid);
+            }
+            RECT text=r;text.left+=px(24);text.right-=px(4);
+            type(dc,text,lang::target(),buttonFont,ink,DT_CENTER);
+            if(focus)focusBorder(dc,r);
+            return true;
+        }
         if(id>=TabFace&&id<=TabFiles){
             bool active=id==activeTab;
             fill(dc,r,chosen?tone.active:active?tone.bg:tone.header);
@@ -190,7 +212,7 @@ bool drawItem(const DRAWITEMSTRUCT& d){
             zoneIcon(dc,r,z,zoneOn?buttonInk:tone.soft);
             range.left+=px(17);
         }
-        auto title=choice?std::wstring(id==PanelLight||id==MirrorLight?L"浅色":L"深色"):label(d.hwndItem);
+        auto title=choice?std::wstring(id==PanelLight||id==MirrorLight?L"浅色"_ui:L"深色"_ui):label(d.hwndItem);
         if(choice&&zoneOn&&!light){
             auto bottom=r;bottom.top=r.bottom-std::max(1,px(2));fill(dc,bottom,tone.brass);
         }
@@ -198,7 +220,7 @@ bool drawItem(const DRAWITEMSTRUCT& d){
             auto badge=r;badge.left+=px(3);badge.right=badge.left+px(39);
             badge.top+=px(4);badge.bottom-=px(4);border(dc,badge,tone.edge);
             type(dc,badge,platform::popupKeyName,keyFont,tone.ink,DT_CENTER);
-            range.left=badge.right+px(4);title=L"收起";
+            range.left=badge.right+px(4);title=L"收起"_ui;
         }else if(id==MirrorButton){
             glyph(dc,Glyph::Detect,r.left+px(10),(r.top+r.bottom-px(15))/2,px(15),flag?buttonInk:tone.brass);
             range.left+=px(18);
@@ -231,7 +253,7 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     auto& title=titleAt(ix);
     if(ix.section||!title.divider.empty()){
         fill(dc,r,tone.card);
-        type(dc,r,ix.section?title.section:title.display(titleMode),smallFont,tone.brass,DT_CENTER);
+        type(dc,r,ix.section?lang::tr(title.section.c_str()):title.display(titleMode),smallFont,tone.brass,DT_CENTER);
         return true;
     }
     int channel=rowBinding(&row,k.name);
@@ -245,11 +267,11 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     line(dc,r.left,r.bottom-1,r.right,r.bottom-1,tone.rule);
     if(chosen&&!light){RECT bar=r;bar.right=bar.left+px(2);fill(dc,bar,tone.brass);}
     if(chosen){RECT mark=r;mark.left+=px(5);type(dc,mark,L"◆",smallFont,light?tone.field:tone.brass);}
-    auto target=r;target.left+=px(17);target.right-=px(56);
+    auto target=r;target.left+=px(17);target.right-=px(pageEnglish?76:62);
     auto name=entryText(ix);
     type(dc,target,name,keyFont,chosen?(light?tone.field:tone.brass):tone.ink);
-    target=r;target.left=target.right-px(62);target.right-=px(chosen&&light?14:8);
-    type(dc,target,pin?L"独立":ix.child&&manual?L"跟随":manual?L"✎ 手动":mixed?L"混合":channel>=0?L"∞ 绑定":k.mute?L"− 静音":L"",smallFont,marker,DT_RIGHT);
+    target=r;target.left=target.right-px(pageEnglish?76:62);target.right-=px(chosen&&light?14:8);
+    type(dc,target,pin?L"独立"_ui:ix.child&&manual?L"跟随"_ui:manual?L"✎ 手动"_ui:mixed?L"混合"_ui:channel>=0?L"∞ 绑定"_ui:k.mute?L"− 静音"_ui:L"",smallFont,marker,DT_RIGHT);
     if(focus&&GetFocus()==d.hwndItem)focusBorder(dc,r);
     return true;
 }
@@ -281,12 +303,12 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
     }else{
         fill(dc,r,tone.field);border(dc,r,focused?tone.jade:tone.edge);
         int n=int(SendMessageW(control,CB_GETCURSEL,0,0));
-        auto s=n<0?std::wstring(GetDlgCtrlID(control)==CharacterBox?L"未识别到角色":L""):itemText(control,CB_GETLBTEXTLEN,CB_GETLBTEXT,n);
-        if(n<0&&id==studio::Who)s=L"请选择角色";
-        if(n<0&&id==studio::Config)s=SendMessageW(control,CB_GETCOUNT,0,0)?L"选择预设":L"暂无预设";
-        if(n<0&&id==studio::Groups)s=L"请先预览或切换预设";
-        if(n<0&&id==studio::Options)s=L"选择选项";
-        auto t=r;t.left+=px(9);t.right-=px(27);
+        auto s=n<0?std::wstring(GetDlgCtrlID(control)==CharacterBox?L"未识别到角色"_ui:L""):itemText(control,CB_GETLBTEXTLEN,CB_GETLBTEXT,n);
+        if(n<0&&id==studio::Who)s=L"请选择角色"_ui;
+        if(n<0&&id==studio::Config)s=SendMessageW(control,CB_GETCOUNT,0,0)?L"选择预设"_ui:L"暂无预设"_ui;
+        if(n<0&&id==studio::Groups)s=L"请先预览或切换预设"_ui;
+        if(n<0&&id==studio::Options)s=L"选择选项"_ui;
+        auto t=r;t.left+=px(9);t.right-=px(id==Category?21:27);
         if(GetDlgCtrlID(control)==CharacterBox&&n>=0){
             const auto split=s.rfind(L"   ");
             if(split!=std::wstring::npos){

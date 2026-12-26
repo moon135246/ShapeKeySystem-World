@@ -4,7 +4,7 @@
 #include <gdiplus.h>
 #include <shlwapi.h>
 #include <uxtheme.h>
-#include "界面偏好.hpp"
+#include "界面语言.hpp"
 
 namespace sks::skin {
 // Day uses Hub's paper, ink, cobalt, caption and rule colours.

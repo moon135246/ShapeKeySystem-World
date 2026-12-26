@@ -43,7 +43,7 @@ void showTab(int id){
         next->dpi=dpi;
         auto child=CreateWindowExW(WS_EX_CONTROLPARENT,toolClass,L"",WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,
             0,0,0,0,wnd,nullptr,module,next.get());
-        if(!child){tell(L"功能页打开失败，请重试");return;}
+        if(!child){tell(L"功能页打开失败，请重试"_ui);return;}
         tools=std::move(next);
         for(int i=studio::Who;i<=studio::EndId;i++){
             auto c=tools->h(i);
@@ -57,7 +57,7 @@ void showTab(int id){
     }
     auto homeControls=[](bool visible){
         for(int i=Slot;i<TabFace;i++){
-            if(i==MirrorButton||i==ClosePanel||i==MeshBox||!h(i))continue;
+            if(i==Language||i==MirrorButton||i==ClosePanel||i==MeshBox||!h(i))continue;
             if(i==LiveMode&&!embedded)continue;
             if(i==Slot&&embedded)continue;
             if(!additionalControl(i))ShowWindow(h(i),visible?SW_SHOWNA:SW_HIDE);

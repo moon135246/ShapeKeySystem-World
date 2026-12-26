@@ -124,7 +124,7 @@ void drawFold(HDC dc){
         }
     }
     if(hint){
-        if(compact)skin::type(dc,rect(247,0,102,22),L"点击展开 · 拖动移窗",smallFont,tone.ink,DT_CENTER);
-        else skin::type(dc,rect(329,top,70,23),L"收起界面",smallFont,tone.ink,DT_CENTER);
+        if(compact)skin::type(dc,rect(247,0,102,22),L"点击展开 · 拖动移窗"_ui,smallFont,tone.ink,DT_CENTER);
+        else skin::type(dc,rect(329,top,70,23),L"收起界面"_ui,smallFont,tone.ink,DT_CENTER);
     }
 }

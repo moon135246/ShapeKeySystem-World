@@ -63,7 +63,7 @@ struct PanelWorker {
                 key(false);
                 if(popup){DestroyWindow(popup);popup=nullptr;}
             }
-            registration.poll(now,api,createHubPage,data);
+            registration.poll(now,api,createHubPage,data,api?WphFindLanguageApiV1():nullptr);
             data->uiMode=registration.status;
         }
         key(registration.allowShortcut()&&inGame());

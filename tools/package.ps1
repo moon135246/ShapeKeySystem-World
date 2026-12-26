@@ -40,6 +40,7 @@ foreach($row in $lock.files){
     if((Get-SksDigest (Join-Path $root ('third_party/SafetyHook/'+$row.name))) -cne $row.sha256){throw "Dependency changed: $($row.name)"}
 }
 if((Get-SksDigest (Join-Path $root 'third_party/WorldPluginHub/WorldPluginHub.h')) -cne '7c819316ed0870358ab4da1c88a91a82a7f52f14cbbcd48772d2ed3b542e9053'){throw 'Hub SDK mismatch'}
+if((Get-SksDigest (Join-Path $root 'third_party/WorldPluginHub/WorldPluginHubLanguage.h')) -cne '1a3a9591892cb4844ad4728bb691893174dcfcf7a493e012048a59c8c2e18972'){throw 'Hub language SDK mismatch'}
 foreach($n in 'SafetyHook','Zydis'){
     if((Get-SksDigest (Join-Path $root "licenses/LICENSE.$n")) -ne (Get-SksDigest (Join-Path $root "third_party/SafetyHook/LICENSE.$n"))){throw "License mismatch: $n"}
 }
@@ -74,7 +75,7 @@ $text=[Text.Encoding]::ASCII.GetString($binary)
 $sourcePath='(?i)[a-z]:[\\/][^\x00\r\n]{1,480}\.(?:cpp|c|h|hpp|inc|pdb)\x00'
 if($text -match $sourcePath -or [Text.Encoding]::Unicode.GetString($binary) -match $sourcePath -or
    [Text.Encoding]::Unicode.GetString($binary,1,$binary.Length-1) -match $sourcePath){throw 'Absolute build path in DLL'}
-if(!$text.Contains("World ShapeKeySystem $v") -or !$text.Contains('world.shapekeys') -or !$text.Contains('WorldPluginHub_GetApi')){throw 'Runtime metadata missing'}
+if(!$text.Contains("World ShapeKeySystem $v") -or !$text.Contains('world.shapekeys') -or !$text.Contains('WorldPluginHub_GetApi') -or !$text.Contains('WorldPluginHub_GetLanguageApi')){throw 'Runtime metadata missing'}
 if($text.Contains("tick`tend`tlocal") -or $text.Contains("tick`tframe`tnpc") -or [Text.Encoding]::Unicode.GetString($binary).Contains('npc-test.tsv')){throw 'Non-release build'}
 $lines=foreach($key in $files.Keys){"$($digests[$key])  $key"}
 $summary=($lines -join "`n")+"`n"

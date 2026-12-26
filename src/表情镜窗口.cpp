@@ -36,6 +36,7 @@ struct Session {
         if(GetCapture()==hwnd&&!moving)ReleaseCapture();
     }
     bool useShaders=true;
+    bool english=lang::english();
     bool light=skin::appearance.mirrorLight();
     MirrorOrder order;
     int buttonCount()const{return int(std::size(buttons));}
@@ -78,9 +79,9 @@ struct Session {
             fill(dc,body,tone.field);
             auto titleArea=rect(15,221,W-30,34);
             OffsetRect(&titleArea,0,inset()-px(top)+(compact?px(25):0));
-            type(dc,titleArea,failed?L"表情镜暂不可用":loading?L"正在载入装备":L"等待猎人",heading,tone.brass,DT_CENTER);
-            if(!compact)type(dc,rect(12,263,W-24,26),failed?L"当前外观缺少可用模型或贴图，请切换装备":loading?
-                L"正在读取本机模型与贴图":L"正在等待本地角色与装备姿态",normal,tone.muted,DT_CENTER);
+            type(dc,titleArea,failed?L"表情镜暂不可用"_ui:loading?L"正在载入装备"_ui:L"等待猎人"_ui,heading,tone.brass,DT_CENTER);
+            if(!compact)type(dc,rect(12,263,W-24,26),failed?L"当前外观缺少可用模型或贴图，请切换装备"_ui:loading?
+                L"正在读取本机模型与贴图"_ui:L"正在等待本地角色与装备姿态"_ui,normal,tone.muted,DT_CENTER);
         }
         // At high DPI the renderer is inset by more than a device pixel.
         // Paint the complete gutters, including the first waiting frame.
@@ -98,7 +99,7 @@ struct Session {
         line(dc,px(1),px(end),px(W-1),px(end),tone.rule);
         if(light){
             fill(dc,rect(15,16,3,18),tone.brass);
-            type(dc,rect(24,8,69,34),camera.view==2?L"全身镜":L"表情镜",paperHeading,tone.ink);
+            type(dc,rect(24,8,69,34),camera.view==2?L"全身镜"_ui:L"表情镜"_ui,paperHeading,tone.ink);
             for(int i=0;i<=96;++i){
                 int x=px(17+4*i);
                 line(dc,x,px(end)+1,x,px(end+(i%4?2:4)),tone.edge);
@@ -106,14 +107,14 @@ struct Session {
             line(dc,px(16),px(514),px(402),px(514),tone.rule);
         }else{
             type(dc,rect(10,10,22,30),L"✧",heading,tone.brass,DT_CENTER);
-            type(dc,rect(32,8,65,34),camera.view==2?L"全身镜":L"表情镜",heading,tone.ink,DT_CENTER);
+            type(dc,rect(32,8,65,34),camera.view==2?L"全身镜"_ui:L"表情镜"_ui,heading,tone.ink,DT_CENTER);
         }
         auto zoomText=std::to_wstring(int(camera.zoom*100+.5f))+L"%";
         const bool ready=displayed&&renderer&&!failed;
-        const auto tag=!ready?L"—":!useShaders?L"经典渲染":!renderer->available()?L"经典回退":
-            renderer->scene.visibleApprox?(renderer->scene.visibleApprox==renderer->scene.submitted?L"通用材质":L"混合材质"):
-            renderer->scene.visiblePartial?L"材质近似":
-            renderer->lit?L"场景光照":L"棚光";
+        const auto tag=!ready?L"—":!useShaders?L"经典渲染"_ui:!renderer->available()?L"经典回退"_ui:
+            renderer->scene.visibleApprox?(renderer->scene.visibleApprox==renderer->scene.submitted?L"通用材质"_ui:L"混合材质"_ui):
+            renderer->scene.visiblePartial?L"材质近似"_ui:
+            renderer->lit?L"场景光照"_ui:L"棚光"_ui;
         type(dc,rect(250,484,69,27),tag,smallFont,ready&&useShaders&&!renderer->available()?tone.brass:tone.muted,DT_CENTER);
         type(dc,rect(159,484,59,27),zoomText,numbers,tone.ink,DT_CENTER);
         for(int i=0;i<buttonCount();i++){
@@ -122,22 +123,22 @@ struct Session {
                 fill(dc,r,active?(light?tone.brass:tone.active):hot==i?(light?tone.active:tone.card):tone.raised);
                 border(dc,r,active||hot==i?tone.brass:tone.edge);
             }
-            type(dc,r,b.label,i==3?heading:normal,active&&light?tone.field:active||hot==i?tone.brass:tone.ink,DT_CENTER);
+            type(dc,r,lang::tr(b.label),i==3?heading:normal,active&&light?tone.field:active||hot==i?tone.brass:tone.ink,DT_CENTER);
         }
         if(ready){
             auto& f=*displayed;
-            type(dc,rect(16,516,89,24),camera.view==2||!renderer->mappedShapes?L"动作同步":labels[int(f.mode)],smallFont,f.mode==Mode::Manual?tone.brass:tone.jade);
+            type(dc,rect(16,516,89,24),camera.view==2||!renderer->mappedShapes?L"动作同步"_ui:lang::tr(labels[int(f.mode)]),smallFont,f.mode==Mode::Manual?tone.brass:tone.jade);
             wchar_t value[110];
             if(!renderer->morphs.empty()&&renderer->mappedShapes!=renderer->morphs.size())
-                swprintf_s(value,L"%s     形态网格 %u / %u    部分未匹配",renderer->label.c_str(),
+                swprintf_s(value,L"%s     形态网格 %u / %u    部分未匹配"_ui,lang::tr(renderer->label.c_str()),
                     renderer->mappedShapes,unsigned(renderer->morphs.size()));
-            else if(camera.view==2||!f.eyeAndMouth)swprintf_s(value,L"%s     网格 %u / %u    %s",
-                renderer->label.c_str(),renderer->drawn,renderer->loaded,
-                f.body.observed==renderer->loaded&&!renderer->missing?L"差分同步":f.body.observed?L"部分差分":L"默认显隐");
-            else swprintf_s(value,L"左眼 %.3f    右眼 %.3f    张嘴 %.3f",f.left,f.right,f.jaw);
+            else if(camera.view==2||!f.eyeAndMouth)swprintf_s(value,L"%s     网格 %u / %u    %s"_ui,
+                lang::tr(renderer->label.c_str()),renderer->drawn,renderer->loaded,
+                f.body.observed==renderer->loaded&&!renderer->missing?L"差分同步"_ui:f.body.observed?L"部分差分"_ui:L"默认显隐"_ui);
+            else swprintf_s(value,L"左眼 %.3f    右眼 %.3f    张嘴 %.3f"_ui,f.left,f.right,f.jaw);
             type(dc,rect(104,516,298,24),value,smallFont,tone.muted,DT_RIGHT);
 
-        }else type(dc,rect(16,516,W-32,24),L"当前装备  ·  实时预览",smallFont,tone.muted);
+        }else type(dc,rect(16,516,W-32,24),L"当前装备  ·  实时预览"_ui,smallFont,tone.muted);
         drawFold(dc);
         BitBlt(target,0,0,px(W),height(),dc,0,0,SRCCOPY);
     }
@@ -387,6 +388,10 @@ struct Session {
         case WM_MOUSELEAVE:hot=-1;showHint=false;InvalidateRect(hwnd,nullptr,FALSE);return 0;
         case WM_MOUSEWHEEL:scale(std::pow(1.18f,GET_WHEEL_DELTA_WPARAM(wp)/120.f));return 0;
         case WM_TIMER:
+            if(english!=lang::english()){
+                english=lang::english();
+                SetWindowTextW(hwnd,lang::tr(title));InvalidateRect(hwnd,nullptr,FALSE);
+            }
             try{tick();}catch(const std::exception& ex){
                 if(link->stop.load())DestroyWindow(hwnd);
 
@@ -441,7 +446,7 @@ struct Session {
         makeFonts();
         verify=std::filesystem::is_regular_file(home/L"mirror.verify");
         if(verify)trace.open(home/L"mirror-test.log",std::ios::app);
-        check(CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,cls.lpszClassName,title,
+        check(CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,cls.lpszClassName,lang::tr(title),
             WS_POPUP,x,y,width,height,game,nullptr,cls.hInstance,this)!=nullptr,"mirror create");
         link->window.store(hwnd);
         if(verify)trace<<GetTickCount64()<<" open " SKS_VERSION<<std::endl;

@@ -97,7 +97,7 @@ struct View:std::enable_shared_from_this<View> {
         if(info->hdr.code!=TTN_GETDISPINFOW)return false;
         if(info->hdr.idFrom==UINT_PTR(h(Who))){
             auto i=U(index(Who));
-            actorHint=i<actors.size()?actors[i].hint():L"选择要编辑的角色";
+            actorHint=i<actors.size()?actors[i].hint():L"选择要编辑的角色"_ui;
             info->lpszText=actorHint.data();return true;
         }
         return actorPopup&&actorTip.notify(param,actorPopup,[&](size_t i){
@@ -136,11 +136,54 @@ struct View:std::enable_shared_from_this<View> {
     }
     #include "功能页布局.inc"
     #include "功能页操作.inc"
+    bool namedDraft=false;
+    template<class Button> void captions(Button btn){
+        for(auto p:{L"直线"_ui,L"平滑"_ui,L"缓入"_ui,L"缓出"_ui,L"阶跃"_ui})add(Curve,p);
+        for(auto p:{L"本机与选档"_ui,L"队友"_ui,L"全部 NPC"_ui,L"演出角色"_ui,L"所有角色"_ui})add(Scope,p);
+        add(Loop,L"播放后保持"_ui);add(Loop,L"循环往返"_ui);add(Combine,L"同时满足"_ui);add(Combine,L"任一满足"_ui);
+        btn(Speech,L"说话示例");btn(Meal,L"进食示例");
+        btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
+        btn(Take,L"收回所有来源");btn(Apply,L"设定");btn(Initial,L"初始值");btn(Follow,L"恢复跟随");btn(All,L"清除试调");
+        btn(Label,L"加入别名与备注");btn(Map,L"添加映射");btn(Rule,L"新建规则");btn(ExtraRule,L"追加条件");
+        btn(StartRec,L"录制选中键");btn(Poke,L"按住互动");btn(Track,L"生成轨道");btn(AutoMap,L"自动匹配");
+        btn(Choose,L"应用");btn(Off,L"关闭组");btn(Return,L"归还");
+        btn(New,L"新建");btn(AddGroup,L"追加键组");btn(AddOption,L"追加选项");btn(AddKey,L"加入当前键");btn(CaptureAll,L"加入已试调键");
+        btn(Preview,L"预览草稿");btn(Stop,L"停止");btn(Undo,L"撤销");btn(Redo,L"重做");btn(Import,L"导入文件");btn(Export,L"导出文件");
+        btn(Save,L"保存个人预设");btn(Rebind,L"绑定所选装备");
+        if(!recordKey)set(RecordInfo,L"最长录制 60 秒，按当前键的最终权重采样"_ui);
+        const wchar_t* cues[]={L"预设名",L"键组名",L"选项名",L"输入部位、名称或备注",L"别名",L"备注"};
+        int j=0;for(int id:{Title,GroupName,OptionName,Filter,Alias,Note})msg(id,EM_SETCUEBANNER,1,(LPARAM)lang::tr(cues[j++]));
+    }
+    void relabel(){
+        // Reuse every edit HWND, the current audition, recording, filters and
+        // undo history. refresh()/loadActor() would replace unsent edits.
+        msg(Merge,WM_SETTEXT,0,LPARAM(L"合并同名键"_ui));
+        int selections[]={index(Curve),index(Loop),index(Scope),index(Combine),index(Who)};
+        for(int id:{Curve,Loop,Scope,Combine,Who})msg(id,CB_RESETCONTENT);
+        captions([&](int id,const wchar_t* text){set(id,lang::tr(text));});
+        if(recordKey)set(StartRec,L"停止并插入"_ui);
+        set(NameMode,labels::formatMode(displayMode));
+        picker::arrange(actors);
+        for(auto& actor:actors)add(Who,actor.name);
+        int i=0;
+        for(int id:{Curve,Loop,Scope,Combine,Who})msg(id,CB_SETCURSEL,selections[i++]);
+        SendMessageW(tooltip.window,TTM_POP,0,0);
+        if(auto a=U(index(Who));a<actors.size())status(actors[a].name+L"  ·  "+actors[a].count);
+        else status(actors.empty()?L"等待带形态键的装备，可先导入预设"_ui:L"请在上方选择编辑角色"_ui);
+        selectKey(true);
+        set(Live,L"");
+        channelMode=-1;
+        if(!namedDraft&&GetWindowTextLengthW(h(Doc))==0){
+            set(Title,L"我的组合"_ui);set(GroupName,L"造型"_ui);set(OptionName,L"造型一"_ui);
+            namedDraft=false;
+        }
+        if(page)layout(page,dpi,true);
+    }
     void init(){
         for(int id:{Detail,Live,Info,Diagnostic,ActorLabel,PresetLabel,PageTitle,FilterLabel,Text1,Text2,Text3,Text4,Hint,FileTitle,CaptureInfo,RecordInfo})
             child(id,L"STATIC",L"",SS_CENTERIMAGE|SS_ENDELLIPSIS|SS_NOPREFIX);
         auto field=[&](int id,const wchar_t* text){child(id,L"EDIT",text,WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL);};
-        auto btn=[&](int id,const wchar_t* text){child(id,L"BUTTON",text,BS_OWNERDRAW|WS_TABSTOP);};
+        auto btn=[&](int id,const wchar_t* text){child(id,L"BUTTON",lang::tr(text),BS_OWNERDRAW|WS_TABSTOP);};
         for(int id:{Who,Config,Groups,Options,Curve,Signal,Scope,Loop,Combine})
             child(id,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL|
                 (id==Who?CBS_OWNERDRAWFIXED|CBS_HASSTRINGS:0));
@@ -151,48 +194,36 @@ struct View:std::enable_shared_from_this<View> {
             msg(id,TBM_SETRANGE,1,MAKELONG(0,1000));
         }
         msg(Inputs,TBM_SETPOS,1,1000);
-        child(Merge,L"BUTTON",L"合并同名键",BS_AUTOCHECKBOX|WS_TABSTOP);msg(Merge,BM_SETCHECK,BST_CHECKED);
+        child(Merge,L"BUTTON",L"合并同名键"_ui,BS_AUTOCHECKBOX|WS_TABSTOP);msg(Merge,BM_SETCHECK,BST_CHECKED);
         child(Doc,L"EDIT",L"",ES_MULTILINE|ES_WANTRETURN|ES_AUTOVSCROLL|WS_HSCROLL|WS_VSCROLL|WS_BORDER|WS_TABSTOP);
         msg(Doc,EM_SETLIMITTEXT,1048576);
         field(Filter,L"");field(Precise,L"0");field(Alias,L"");field(Note,L"");field(Min,L"0.5");field(Max,L"1");
-        field(Scale,L"1");field(Title,L"我的组合");field(GroupName,L"造型");field(OptionName,L"造型一");
+        field(Scale,L"1");field(Title,L"我的组合"_ui);field(GroupName,L"造型"_ui);field(OptionName,L"造型一"_ui);
         field(Gain,L"1");field(Bias,L"0");field(Smooth,L"0");field(Duration,L"1200");field(Priority,L"10");
-        for(auto p:{L"直线",L"平滑",L"缓入",L"缓出",L"阶跃"})add(Curve,p);
-        for(auto p:{L"本机与选档",L"队友",L"全部 NPC",L"演出角色",L"所有角色"})add(Scope,p);
-        add(Loop,L"播放后保持");add(Loop,L"循环往返");add(Combine,L"同时满足");add(Combine,L"任一满足");
+        tooltip.attach(w,h(List));attachActorTips();
+        captions(btn);
         for(int i:{Curve,Loop,Scope,Combine})msg(i,CB_SETCURSEL,i==Curve||i==Loop?1:0);
-        btn(Speech,L"说话示例");btn(Meal,L"进食示例");
-        tooltip.attach(w,h(List));attachActorTips();btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
-        btn(Take,L"收回所有来源");btn(Apply,L"设定");btn(Initial,L"初始值");btn(Follow,L"恢复跟随");btn(All,L"清除试调");
-        btn(Label,L"加入别名与备注");btn(Map,L"添加映射");btn(Rule,L"新建规则");btn(ExtraRule,L"追加条件");
-        btn(StartRec,L"录制选中键");btn(Poke,L"按住互动");btn(Track,L"生成轨道");btn(AutoMap,L"自动匹配");
-        btn(Choose,L"应用");btn(Off,L"关闭组");btn(Return,L"归还");
-        btn(New,L"新建");btn(AddGroup,L"追加键组");btn(AddOption,L"追加选项");btn(AddKey,L"加入当前键");btn(CaptureAll,L"加入已试调键");
-        btn(Preview,L"预览草稿");btn(Stop,L"停止");btn(Undo,L"撤销");btn(Redo,L"重做");btn(Import,L"导入文件");btn(Export,L"导出文件");
-        btn(Save,L"保存个人预设");btn(Rebind,L"绑定所选装备");
-        set(RecordInfo,L"最长录制 60 秒，按当前键的最终权重采样");
-        const wchar_t* cues[]={L"预设名",L"键组名",L"选项名",L"输入部位、名称或备注",L"别名",L"备注"};
-        int j=0;for(int id:{Title,GroupName,OptionName,Filter,Alias,Note})msg(id,EM_SETCUEBANNER,1,(LPARAM)cues[j++]);
         sources={"base","blink","breath","hp","hurt","heal","motion","frame","combat","in.touch","in.capture","face","preview"};
         for(auto& spec:signalSpecs)sources.push_back(spec.name);
         for(auto& input:Capture::names())sources.push_back(input);
         ready=true;refresh();SetTimer(w,1,100,nullptr);
         RECT rc{};GetClientRect(w,&rc);if(rc.right)layout(Sculpt,dpi);
     }
-    static W part(U index){static const wchar_t* parts[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部",L"脸部"};return parts[index];}
+    static W part(U index){static const wchar_t* parts[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部",L"脸部"};return lang::tr(parts[index]);}
     WSK_Key* selected(){
         U i=U(msg(List,LB_GETCURSEL));return i<visible.size()&&!(keys[visible[i]].flags&WSK_SEPARATOR)?&keys[visible[i]]:nullptr;
     }
 #include "同名试调.inc"
-    void selectKey(){
+    void selectKey(bool textOnly=false){
         auto k=selected();if(!k){set(Detail,L"");set(Live,L"");return;}
         auto g=selectedGroup();
         if(g){
             auto v=summary(*g);
-            set(Detail,L"总值  ·  "+wide(g->id.first.substr(g->id.first.rfind('/')+1))+L"  ·  "+
-                std::to_wstring(g->members.size())+L" 个网格"+(v.count<g->members.size()?L" · 缺原脸输入":L""));
+            set(Detail,L"总值  ·  "_ui+wide(g->id.first.substr(g->id.first.rfind('/')+1))+L"  ·  "+
+                std::to_wstring(g->members.size())+L" 个网格"_ui+(v.count<g->members.size()?L" · 缺原脸输入"_ui:L""));
         }
-        else set(Detail,((k->flags&WSK_NO_FACE_INPUT)?(blocked(*k)?L"无原脸输入 · 暂不可用  ":L"仅装备 · 无原脸输入  "):L"")+part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
+        else set(Detail,((k->flags&WSK_NO_FACE_INPUT)?(blocked(*k)?L"无原脸输入 · 暂不可用  "_ui:L"仅装备 · 无原脸输入  "_ui):L"")+part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
+        if(textOnly)return;
         set(Alias,k->flags&WSK_TRANSLATED?L"":wide(k->alias));set(Note,wide(k->note));
         float v=g?(masters.contains(g->id)?masters.at(g->id):summary(*g).value):k->current;
         set(Precise,wide(number(v)));
@@ -234,8 +265,8 @@ struct View:std::enable_shared_from_this<View> {
                 if(e.selected)sel=int(msg(Options,CB_GETCOUNT));add(Options,wide(e.option));
             }else if(e.type==WSK_LIST_GROUP){
                 set(Scale,wide(number(e.scale)));msg(Inputs,TBM_SETPOS,1,int(e.scale*1000));
-                if(e.missing)status(L"当前选项缺少 "+std::to_wstring(e.missing)+L" 个键或输入");
-                else if(e.status==WSK_CONFLICT)status(L"部分键由优先级更高的来源控制");
+                if(e.missing)status(L"当前选项缺少 "_ui+std::to_wstring(e.missing)+L" 个键或输入"_ui);
+                else if(e.status==WSK_CONFLICT)status(L"部分键由优先级更高的来源控制"_ui);
             }
         }
         msg(Options,CB_SETCURSEL,sel);
@@ -248,7 +279,7 @@ struct View:std::enable_shared_from_this<View> {
         bool child=joined&&preserve&&children[size_t(msg(List,LB_GETCURSEL))];
         if(switching){
             if(GetCapture()==h(Weight))SendMessageW(h(Weight),WM_CANCELMODE,0,0);
-            clearTrials();opened.clear();recordKey=0;record.clear();set(StartRec,L"录制选中键");
+            clearTrials();opened.clear();recordKey=0;record.clear();set(StartRec,L"录制选中键"_ui);
         }
         visible.clear();children.clear();target=next;
         if(switching&&target.id){
@@ -288,7 +319,7 @@ struct View:std::enable_shared_from_this<View> {
         if(target.id){
             auto& choice=actors[cur];auto& a=choice.actor;
             status(choice.name+L"  ·  "+choice.count+(*a.preset?L"  ·  "+wide(a.preset):L""));
-        }else status(actors.empty()?L"等待带形态键的装备，可先导入预设":L"请在上方选择编辑角色");
+        }else status(actors.empty()?L"等待带形态键的装备，可先导入预设"_ui:L"请在上方选择编辑角色"_ui);
         options();
     }
     void refresh(){
@@ -316,11 +347,11 @@ struct View:std::enable_shared_from_this<View> {
             if(same||(!target.id&&!waitingForChoice&&sel<0&&a.kind<=WSK_PREVIEW))sel=int(msg(Who,CB_GETCOUNT));
             add(Who,choice.name);
         }
-        if(sel<0){if(target.id)waitingForChoice=true;recordKey=0;set(StartRec,L"录制选中键");}
+        if(sel<0){if(target.id)waitingForChoice=true;recordKey=0;set(StartRec,L"录制选中键"_ui);}
         msg(Who,CB_SETCURSEL,sel);loadActor();
         auto& db=service();std::lock_guard guard(db.lock);
-        if(labels::failed)status(L"译名文件读取失败，继续使用之前的词库");
-        else if(!db.error.empty())status(L"预设加载失败，保留原有内容  ·  "+wide(db.error));
+        if(labels::failed)status(L"译名文件读取失败，继续使用之前的词库"_ui);
+        else if(!db.error.empty())status(L"预设加载失败，保留原有内容  ·  "_ui+wide(db.error));
     }
     float numeric(int id){
         auto val=value(id);wchar_t* end{};auto x=wcstof(val.c_str(),&end);
@@ -329,10 +360,10 @@ struct View:std::enable_shared_from_this<View> {
     void send(WSK_Edit e){
         e.priority=100;e.ttlMs=2000;
         WSK_Result result{};int rc=submit(player,target,&e,1,&result);
-        status(rc<0?L"实例已变更，请重新选择":result.status==WSK_CONFLICT?L"已由其他来源控制":
-           result.status==WSK_UNAVAILABLE?L"当前通道不可用，请检查原脸和装备":
-           result.status==WSK_PARTIAL?L"部分键缺失，保留有效项":result.status==WSK_DISABLED?L"当前已暂停":
-           result.status<0?L"目标不存在或数值超出范围":e.release?L"已归还":L"本次试调生效，返回表情页时归还");
+        status(rc<0?L"实例已变更，请重新选择"_ui:result.status==WSK_CONFLICT?L"已由其他来源控制"_ui:
+           result.status==WSK_UNAVAILABLE?L"当前通道不可用，请检查原脸和装备"_ui:
+           result.status==WSK_PARTIAL?L"部分键缺失，保留有效项"_ui:result.status==WSK_DISABLED?L"当前已暂停"_ui:
+           result.status<0?L"目标不存在或数值超出范围"_ui:e.release?L"已归还"_ui:L"本次试调生效，返回表情页时归还"_ui);
     }
     void adjust(float v){applyKeys(v);}
     S selector(){
@@ -358,7 +389,7 @@ struct View:std::enable_shared_from_this<View> {
         check(!p||a->matches(*p),"wrong equipment or actor");
         clearTrials();a->nextAudition=p;a->auditionPending=true;a->dirty=true;
         std::erase_if(a->leases,[](auto& item){item.second.erase(player);return item.second.empty();});
-        status(enable?L"草稿预览中，可在键组页切换选项":L"已退出草稿预览");
+        status(enable?L"草稿预览中，可在键组页切换选项"_ui:L"已退出草稿预览"_ui);
     }
     void file(int action){
         bool importing=action==Import;
@@ -371,18 +402,18 @@ struct View:std::enable_shared_from_this<View> {
         wchar_t path[4096]{};wcscpy_s(path,name.c_str());
         OPENFILENAMEW of{sizeof(of)};of.hwndOwner=w;of.lpstrFile=path;of.nMaxFile=4096;
         of.lpstrInitialDir=service().dir.c_str();of.lpstrDefExt=L"wsk";
-        of.lpstrFilter=L"形态预设 (*.wsk)\0*.wsk\0\0";
+        of.lpstrFilter=lang::english()?L"Shape key presets (*.wsk)\0*.wsk\0\0":L"形态预设 (*.wsk)\0*.wsk\0\0";
         of.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(importing?OFN_FILEMUSTEXIST:OFN_OVERWRITEPROMPT);
         // A file dialog can pump a Hub remount before returning.
         auto guard=weak_from_this().lock();
         if(!(importing?GetOpenFileNameW(&of):GetSaveFileNameW(&of))||!IsWindow(w)||
            GetWindowLongPtrW(w,GWLP_USERDATA)!=(LONG_PTR)this)return;
         if(importing){
-            data=loadText(path);auto p=parse(data);doc(data);syncHeader();status(L"已导入草稿，点预览确认。需要自动加载时保存到个人预设。");
+            data=loadText(path);auto p=parse(data);doc(data);syncHeader();status(L"已导入草稿，点预览确认。需要自动加载时保存到个人预设。"_ui);
         }else{
             fs::path dest(path);check(dest.extension()==L".wsk","use .wsk");
             atomicSave(dest,data,action==Save||fs::equivalent(dest.parent_path(),service().dir));dirty=false;
-            status(L"已保存到 "+dest.wstring());
+            status(L"已保存到 "_ui+dest.wstring());
         }
     }
     void releaseView(){
@@ -391,7 +422,7 @@ struct View:std::enable_shared_from_this<View> {
         if(auto a=db.lookup(target);a&&(a->audition||a->auditionPending)){
             a->nextAudition.reset();a->auditionPending=true;a->dirty=true;
         }
-        recordKey=0;touched=false;set(StartRec,L"录制选中键");set(RecordInfo,L"最长录制 60 秒，按当前键的最终权重采样");
+        recordKey=0;touched=false;set(StartRec,L"录制选中键"_ui);set(RecordInfo,L"最长录制 60 秒，按当前键的最终权重采样"_ui);
     }
     void timer(){
         if(suspended)return;
@@ -402,9 +433,9 @@ struct View:std::enable_shared_from_this<View> {
         updateSignal();
         if(recordKey){
             WSK_Key k{};
-            if(getKey(target,recordKey,&k)<0){recordKey=0;set(StartRec,L"录制选中键");return;}
+            if(getKey(target,recordKey,&k)<0){recordKey=0;set(StartRec,L"录制选中键"_ui);return;}
             auto dt=tick()-recStart;
-            if(dt)set(RecordInfo,L"正在录制  ·  "+std::to_wstring(dt/1000)+L" 秒");
+            if(dt)set(RecordInfo,L"正在录制  ·  "_ui+std::to_wstring(dt/1000)+L" 秒"_ui);
             if(dt)record+=" "+std::to_string(dt)+" "+number(k.current);
             if(dt>=60000)command(StartRec,BN_CLICKED);
         }
@@ -419,6 +450,7 @@ struct View:std::enable_shared_from_this<View> {
     }
     void command(int id,int code){
         if(!ready)return;
+        if(code==EN_CHANGE&&(id==Title||id==GroupName||id==OptionName))namedDraft=true;
         if(id==Filter&&code==EN_CHANGE){filter();return;}
         if(id==Doc&&code==EN_CHANGE){dirty=true;return;}
         if(id==List&&code==LBN_DBLCLK){
@@ -443,7 +475,7 @@ struct View:std::enable_shared_from_this<View> {
             auto next=actors[i].actor.target;
             if(next.id==target.id&&next.revision==target.revision)return;
             if(locked([&](Registry& db){return db.lookup(next)?WSK_OK:WSK_STALE;})!=WSK_OK){
-                refresh();status(L"角色已离场或换装，请重新选择");return;
+                refresh();status(L"角色已离场或换装，请重新选择"_ui);return;
             }
             waitingForChoice=false;releaseView();loadActor();return;
         }
@@ -461,24 +493,24 @@ struct View:std::enable_shared_from_this<View> {
         case NameMode:
             skin::appearance.cycleNames();displayMode=skin::appearance.keyNames();
             set(NameMode,labels::formatMode(displayMode));layout(page,dpi);InvalidateRect(h(List),nullptr,TRUE);break;
-        case Scan:labels::reload=true;rescan();status(L"已申请重扫，装备代次将更新");break;
+        case Scan:labels::reload=true;rescan();status(L"已申请重扫，装备代次将更新"_ui);break;
         case Apply:adjust(numeric(Precise));break;
         case Merge:joined=msg(Merge,BM_GETCHECK)==BST_CHECKED;refresh();break;
         case Initial:if(k)applyKeys(k->initial,false,true);break;
         case Follow:applyKeys(0,true);break;
-        case All:releaseView();status(L"已退出本窗口的试调与草稿预览");break;
+        case All:releaseView();status(L"已退出本窗口的试调与草稿预览"_ui);break;
         case Take:{
             auto& db=service();std::lock_guard guard(db.lock);
-            if(auto a=db.lookup(target)){a->leases.clear();clearTrials();status(L"已收回当前实例的全部来源。其他插件可再次申请。");}
+            if(auto a=db.lookup(target)){a->leases.clear();clearTrials();status(L"已收回当前实例的全部来源。其他插件可再次申请。"_ui);}
             break;
         }
-        case Select:if(index(Config)<0){status(L"请选择预设，或到预设管理导入文件");break;}e.op=WSK_PRESET;put(e.name,utf(value(Config)));send(e);break;
+        case Select:if(index(Config)<0){status(L"请选择预设，或到预设管理导入文件"_ui);break;}e.op=WSK_PRESET;put(e.name,utf(value(Config)));send(e);break;
         case Choose:case Off:case Return:
             if(value(Groups).empty()||(id==Choose&&value(Options).empty()))break;
             e.op=WSK_GROUP;put(e.name,utf(value(Groups)));if(id==Choose)put(e.option,utf(value(Options)));
             e.release=id==Return;e.value=id==Choose?numeric(Scale):0;send(e);break;
         case New:case AddGroup:case AddOption:{
-            if(id!=New&&draft().empty()){status(L"请先新建草稿，或在捏脸页加入当前键");break;}
+            if(id!=New&&draft().empty()){status(L"请先新建草稿，或在捏脸页加入当前键"_ui);break;}
             S title=utf(value(Title)),group=utf(value(GroupName)),option=utf(value(OptionName));
             check(!title.empty()&&!group.empty()&&!option.empty(),"missing name");
             S line;
@@ -487,7 +519,7 @@ struct View:std::enable_shared_from_this<View> {
                 line=header();
             }
             if(id!=AddOption)line+="group "+quote(group)+" "+quote(option)+" 1 180 180 1\n";
-            doc(line+"option "+quote(option)+"\n",id!=New);status(L"已建选项，请加入当前键或添加轨道、映射");break;
+            doc(line+"option "+quote(option)+"\n",id!=New);status(L"已建选项，请加入当前键或添加轨道、映射"_ui);break;
         }
         case CaptureAll:{
             S rows=captureTrials();
@@ -499,7 +531,7 @@ struct View:std::enable_shared_from_this<View> {
         case Map:mapping(false);break;
         case Rule:makeCondition(false);break;
         case Preview:case Stop:
-            if(id==Preview&&draft().empty()){status(L"请先加入一个键、规则、轨道或映射");break;}
+            if(id==Preview&&draft().empty()){status(L"请先加入一个键、规则、轨道或映射"_ui);break;}
             audition(id==Preview);break;
         case Undo:case Redo:{
             auto& in=id==Undo?history:future;auto& out=id==Undo?future:history;
@@ -507,7 +539,7 @@ struct View:std::enable_shared_from_this<View> {
             break;
         }
         case Load:{
-            if(index(Config)<0){status(L"请先在上方选择预设，或点导入文件");break;}
+            if(index(Config)<0){status(L"请先在上方选择预设，或点导入文件"_ui);break;}
             auto& db=service();S text,name=utf(value(Config));
             {std::lock_guard guard(db.lock);auto i=db.library.files.find(name);check(i!=db.library.files.end(),"no preset");text=i->second;}
             doc(text,false,true);syncHeader();break;
@@ -519,11 +551,11 @@ struct View:std::enable_shared_from_this<View> {
                     check(i!=g->members.end(),"no follower");k=&keys[i->key];
                 }
                 record="track "+selector()+" 0 0 0 "+number(k->current);
-                recStart=tick();recordKey=k->id;set(StartRec,L"停止并插入");
+                recStart=tick();recordKey=k->id;set(StartRec,L"停止并插入"_ui);
             }else if(recordKey){
                 if(tick()>recStart){WSK_Key item{};if(getKey(target,recordKey,&item)>=0)
                     appendAction(record+" "+std::to_string(tick()-recStart+1)+" "+number(item.current)+"\n");}
-                recordKey=0;set(StartRec,L"录制选中键");set(RecordInfo,L"录制已结束，可在预设管理查看轨道");
+                recordKey=0;set(StartRec,L"录制选中键"_ui);set(RecordInfo,L"录制已结束，可在预设管理查看轨道"_ui);
             }
             break;
         case Import:case Save:case Export:file(id);break;
@@ -572,7 +604,7 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
         }
     }catch(const std::exception& e){
         if(m==WM_CREATE)return -1;
-        if(v)v->status(L"操作未完成，检查草稿或当前选择  ·  "+wide(e.what()));
+        if(v)v->status(L"操作未完成，检查草稿或当前选择  ·  "_ui+wide(e.what()));
         return 0;
     }catch(...){return m==WM_CREATE?-1:0;}
     return DefWindowProcW(hwnd,m,a,b);

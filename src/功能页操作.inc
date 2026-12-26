@@ -57,7 +57,7 @@ void appendAction(const S& action,bool capture=false){
         if(!grouped)prefix=groupStart();
     }
     if(capture)prefix+="capture\n";
-    doc(prefix+action,true);status(L"已写入草稿，点击预览查看效果");
+    doc(prefix+action,true);status(L"已写入草稿，点击预览查看效果"_ui);
 }
 void makeCondition(bool extra){
     auto input=inputName();
@@ -74,16 +74,17 @@ void makeCondition(bool extra){
     }else{
         S prefix=text.empty()?header():"";
         int i=1;
+        S stem=lang::english()?"Rule":"条件";
         if(!text.empty()){
-            auto p=parse(text);while(named(p.groups,"条件"+std::to_string(i))!=p.groups.end())i++;
+            auto p=parse(text);while(named(p.groups,stem+std::to_string(i))!=p.groups.end())i++;
         }
-        S name="条件"+std::to_string(i);
-        S rows="group "+quote(name)+" - 1 180 180 1\noption 触发\n";
+        S name=stem+std::to_string(i);
+        S rows="group "+quote(name)+" - 1 180 180 1\noption "+(lang::english()?"Trigger":"触发")+"\n";
         if(index(Combine)==1)rows+="any\n";
         rows+=rule+"key "+selector()+" "+number(numeric(Precise))+"\n";
         parse(text+"\n"+prefix+rows);doc(prefix+rows,true);
     }
-    status(L"规则已加入草稿。预览后满足条件才会生效");
+    status(L"规则已加入草稿。预览后满足条件才会生效"_ui);
 }
 void makeTrack(){
     auto k=selected();check(k,"select key");U duration=whole(Duration,2,3600000);
@@ -105,20 +106,21 @@ void makeTrack(){
 }
 void sampleAnimation(int id){
     if(index(Who)<0||actors.at(index(Who)).actor.kind>WSK_PREVIEW){
-        status(L"动画示例供本机和选档角色预览");return;
+        status(L"动画示例供本机和选档角色预览"_ui);return;
     }
     std::vector<std::string_view> raw;
     for(auto& k:keys)if(!(k.flags&(WSK_SEPARATOR|WSK_ABSOLUTE)))raw.emplace_back(k.name);
     auto matches=catalog::matchNames(raw);
     int rig=catalog::suggested(matches);
-    if(rig<0){status(L"未识别到角色方案，请导入适合该模型的动画文件");return;}
+    if(rig<0){status(L"未识别到角色方案，请导入适合该模型的动画文件"_ui);return;}
     auto dir=service().dir.parent_path()/L"builtin/animations"/catalog::templates[rig].id;
     auto path=dir/(id==Speech?L"Speak.wsk":L"CampMeals.wsk");
-    if(!fs::is_regular_file(path)){status(L"此方案未安装对应示例，仍可导入 .wsk 动画");return;}
+    if(!fs::is_regular_file(path)){status(L"此方案未安装对应示例，仍可导入 .wsk 动画"_ui);return;}
     auto sample=parse(loadText(path));
     check(sample.scope=="local"&&!sample.priority&&!sample.capture&&sample.groups.size()==1&&
         sample.groups[0].options.size()==1,"invalid sample");
-    S text="WSK1 "+quote(sample.name)+" local * 0\ngroup 动画 播放 1 100 160 1\noption 播放\n";
+    S text="WSK1 "+quote(sample.name)+" local * 0\n";
+    text+=lang::english()?"group Animation Play 1 100 160 1\noption Play\n":"group 动画 播放 1 100 160 1\noption 播放\n";
     auto& tracks=sample.groups[0].options[0].keys;
     auto addresses=autoSelectors();
     std::set<S> mapped;
@@ -133,15 +135,15 @@ void sampleAnimation(int id){
             check(text.size()<=1024*1024,"sample too large");
         }
     }
-    if(mapped.empty()){status(L"当前模型没有示例中的动画键");return;}
+    if(mapped.empty()){status(L"当前模型没有示例中的动画键"_ui);return;}
     parse(text);doc(text);syncHeader();
-    status(wide(sample.name)+L"  ·  "+std::to_wstring(mapped.size())+L" 条轨道已放入草稿，点预览播放");
+    status(wide(sample.name)+L"  ·  "+std::to_wstring(mapped.size())+L" 条轨道已放入草稿，点预览播放"_ui);
 }
 void mapping(bool all){
     S rows,params=" "+number(numeric(Gain))+" "+number(numeric(Bias))+" "+number(numeric(Smooth))+"\n";
     if(all){
         if(index(Who)<0||actors.at(index(Who)).actor.kind>WSK_PREVIEW){
-            status(L"手机面捕只连接本机或选档角色");return;
+            status(L"手机面捕只连接本机或选档角色"_ui);return;
         }
         std::vector<std::string_view> raw;
         for(auto& k:keys)if(!(k.flags&(WSK_SEPARATOR|WSK_ABSOLUTE)))raw.emplace_back(k.name);
@@ -164,9 +166,9 @@ void mapping(bool all){
                 if(valid.resolve(slot))mapKey(key,S("rig.")+catalog::templates[best].id);
             }
         }
-        if(rows.empty()){status(L"未识别到可用的角色方案或面捕键，请逐项添加映射");return;}
+        if(rows.empty()){status(L"未识别到可用的角色方案或面捕键，请逐项添加映射"_ui);return;}
         appendAction(rows,true);
-        status(L"已匹配 "+std::to_wstring(mapped.size())+L" 个面捕键，点预览连接本机面捕桥");
+        status(L"已匹配 "_ui+std::to_wstring(mapped.size())+L" 个面捕键，点预览连接本机面捕桥"_ui);
         return;
     }else rows="map "+selector()+" "+inputName()+params;
     appendAction(rows,page==Mocap);
@@ -183,7 +185,7 @@ void rebind(){
     }
     auto line=text.find('\n',first);
     S replaced=text.substr(0,first)+header()+(line==S::npos?S{}:text.substr(line+1));
-    parse(replaced);doc(replaced);status(L"已将草稿绑定到所选键的装备，保存后重扫生效");
+    parse(replaced);doc(replaced);status(L"已将草稿绑定到所选键的装备，保存后重扫生效"_ui);
 }
 void updateSignal(){
     if((page!=Drivers&&page!=Rules&&page!=Mocap)||index(Signal)<0)return;
@@ -213,6 +215,6 @@ void updateSignal(){
             valid=std::all_of(Capture::names().begin(),Capture::names().end(),[&](auto& key){return a->inputs.contains(key);});
         }
     }
-    set(Diagnostic,wide(sig)+L"   ·   "+(sample?wide(number(*sample)):L"暂无输入"));
-    if(page==Mocap)set(CaptureInfo,!local?L"面捕仅用于本机猎人和选档":!capture?L"添加映射并预览后启用面捕":valid?L"已接收 52 路系数":L"等待新的 52 路数据");
+    set(Diagnostic,wide(sig)+L"   ·   "+(sample?wide(number(*sample)):L"暂无输入"_ui));
+    if(page==Mocap)set(CaptureInfo,!local?L"面捕仅用于本机猎人和选档"_ui:!capture?L"添加映射并预览后启用面捕"_ui:valid?L"已接收 52 路系数"_ui:L"等待新的 52 路数据"_ui);
 }

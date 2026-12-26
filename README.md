@@ -4,6 +4,10 @@
 
 **正式版 1.1.3**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.3/ShapeKeySystem-World-v1.1.3.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
+**开发版 · 中文 / English**　单独使用时，点标题栏的地球按钮切换语言。接入支持语言同步的 World Plugin Hub 后，面板与表情镜跟随平台。旧版 Hub 仍可使用插件内的按钮。
+
+In development builds, press **PgDn** and select **English** in the title bar. When World Plugin Hub manages the language, use the Hub switch. The standalone preference is kept separately.
+
 **网格闪烁修复**　与外观管理器一起使用时，部分外观会在表情更新的瞬间闪动，脸部可能短暂变黑。1.1.3 已修复本次复现的问题，原有模型无需重新导出。[实机验证与离线对照](docs/VALIDATION.md)
 
 **导出初值可调**　保留外观作者设置的初值。即使差分管理器已将某个键设为 1，也能在「表情」页把它调到 0 或小数。再次在差分管理器更改目标值即可接手。

@@ -33,12 +33,12 @@ void style(int scale){
     msg(List,LB_SETITEMHEIGHT,0,px(23));
 }
 static bool isBox(int i){return i==Who||i==Config||i==Groups||i==Options||i==Signal||i==Curve||i==Scope||i==Loop||i==Combine;}
-void layout(int next,int scale){
+void layout(int next,int scale,bool relabeling=false){
     using namespace skin;
     auto mode=appearance.keyNames();auto table=labels::shared.load();
     if(page!=next||channelMode!=mode||channelBank!=table){
         channelMode=mode;channelBank=table;
-        if(touched)touch(false);
+        if(touched&&!relabeling)touch(false);
         if(index(Signal)>=0)savedSignal[page]=index(Signal);
         page=next;
         if(page==Mocap||page==Drivers||page==Rules){
@@ -46,13 +46,13 @@ void layout(int next,int scale){
             if(page==Mocap){
                 for(auto& n:Capture::names())add(Signal,table->describe(n.substr(3)).display(mode));
             }else{
-                const wchar_t* names[]={L"底层权重",L"周期眨眼",L"呼吸",L"血量百分比",L"受伤",L"治疗",L"动作编号",L"动作帧",L"战斗状态",L"按住互动",L"外部面捕",L"原生脸可用",L"选档预览"};
+                const wchar_t* names[]={L"底层权重"_ui,L"周期眨眼"_ui,L"呼吸"_ui,L"血量百分比"_ui,L"受伤"_ui,L"治疗"_ui,L"动作编号"_ui,L"动作帧"_ui,L"战斗状态"_ui,L"按住互动"_ui,L"外部面捕"_ui,L"原生脸可用"_ui,L"选档预览"_ui};
                 for(auto label:names)add(Signal,label);
-                for(auto& spec:signalSpecs)add(Signal,spec.label);
-                for(auto& n:Capture::names())add(Signal,L"面捕 · "+table->describe(n.substr(3)).display(mode));
+                for(auto& spec:signalSpecs)add(Signal,lang::tr(spec.label));
+                for(auto& n:Capture::names())add(Signal,L"面捕 · "_ui+table->describe(n.substr(3)).display(mode));
             }
             msg(Signal,CB_SETCURSEL,savedSignal[page]);
-            set(Diagnostic,L"等待输入…");
+            set(Diagnostic,L"等待输入…"_ui);
         }
     }
     style(scale);
@@ -74,68 +74,70 @@ void layout(int next,int scale){
         for(int id:ids){int xx=a+(width+6)*i/count;place(id,xx,y,a+(width+6)*(i+1)/count-6-xx);i++;}
     };
     int gap=width/2;
-    title(ActorLabel,L"编辑角色",left,9,52);place(Who,left+57,9,gap-left-109);place(Refresh,gap-47,9,47);
-    title(PresetLabel,L"预设",gap+10,9,30);place(Config,gap+44,9,right-gap-156);
+    int actorWidth=lang::english()?41:57;
+    title(ActorLabel,L"编辑角色"_ui,left,9,actorWidth-2);
+    place(Who,left+actorWidth,9,gap-left-actorWidth-60);place(Refresh,gap-55,9,55);
+    title(PresetLabel,L"预设"_ui,gap+10,9,40);place(Config,gap+54,9,right-gap-166);
     place(Select,right-106,9,56);place(Scan,right-44,9,44);
     if(page!=Files){
-        title(FilterLabel,L"找键",left,49,31);place(Filter,left+34,49,l-109);place(NameMode,left+l-69,49,69);
+        title(FilterLabel,L"找键"_ui,left,49,31);place(Filter,left+34,49,l-109);place(NameMode,left+l-69,49,69);
         place(List,left,80,l,height-242);
         place(Detail,left,height-161,l,22);place(Live,left,height-138,l);
         place(Weight,left,height-111,l-73);place(Precise,left+l-67,height-111,67);
         row(left,height-77,l,{Apply,Initial,Follow});
         static const wchar_t* headers[]={L"",L"捏脸与试调",L"键组与选项",L"条件规则",L"动画轨道",L"信号驱动",L"面捕映射"};
-        title(PageTitle,headers[page],x,48,n-100);place(All,right-92,48,92);
+        title(PageTitle,lang::tr(headers[page]),x,48,n-100);place(All,right-92,48,92);
         auto labelRow=[&](int id,const wchar_t* text,int y,int control){
             title(id,text,x,y,64);place(control,x+66,y,n-66);
         };
         if(page==Sculpt){
-            labelRow(Text1,L"显示别名",82,Alias);
-            labelRow(Text2,L"备注",113,Note);
-            labelRow(Text3,L"分组名称",144,GroupName);
+            labelRow(Text1,L"显示别名"_ui,82,Alias);
+            labelRow(Text2,L"备注"_ui,113,Note);
+            labelRow(Text3,L"分组名称"_ui,144,GroupName);
             place(Label,x,178,n-152);place(Merge,right-146,178,146);
             row(x,213,n,{AddKey,CaptureAll});
-            title(Hint,L"点箭头展开，单独试调后可恢复跟随。",x,249,n);
+            title(Hint,L"点箭头展开，单独试调后可恢复跟随。"_ui,x,249,n);
         }else if(page==GroupPage){
             row(x,79,n,{Groups,Options});
             place(Inputs,x,108,n-74);place(Scale,right-68,108,68);
             row(x,137,n,{Choose,Off,Return});
-            title(Text1,L"编辑草稿",x,170,75);place(Title,x+77,170,n-149);place(New,right-66,170,66);
+            title(Text1,L"编辑草稿"_ui,x,170,75);place(Title,x+77,170,n-149);place(New,right-66,170,66);
             place(GroupName,x,201,n/2-3);place(OptionName,x+n/2+3,201,n-n/2-3);
             row(x,232,n,{AddGroup,AddOption,AddKey});
-            title(Hint,L"上方控制生效预设。下方的键追加到草稿末项。",x,261,n);
+            title(Hint,L"上方控制生效预设。下方的键追加到草稿末项。"_ui,x,261,n);
         }else if(page==Rules){
-            labelRow(Text1,L"触发信号",80,Signal);
+            labelRow(Text1,L"触发信号"_ui,80,Signal);
             place(Diagnostic,x,108,n);
-            title(Text2,L"触发区间",x,138,65);row(x+66,138,n-66,{Min,Max});
-            labelRow(Text3,L"组合方式",169,Combine);
+            title(Text2,L"触发区间"_ui,x,138,65);row(x+66,138,n-66,{Min,Max});
+            labelRow(Text3,L"组合方式"_ui,169,Combine);
             row(x,201,n,{Rule,ExtraRule,Poke});
-            title(Hint,L"新规则使用左侧键与数值。预览后可按住测试互动。",x,239,n);
+            title(Hint,L"新规则使用左侧键与数值。预览后可按住测试互动。"_ui,x,239,n);
         }else if(page==Animation){
-            labelRow(Text1,L"时长 ms",80,Duration);
-            labelRow(Text2,L"变化曲线",111,Curve);
-            labelRow(Text3,L"播放方式",142,Loop);
+            labelRow(Text1,L"时长 ms"_ui,80,Duration);
+            labelRow(Text2,L"变化曲线"_ui,111,Curve);
+            labelRow(Text3,L"播放方式"_ui,142,Loop);
             row(x,177,n,{Track,StartRec,Import});
             if(sampleFiles)row(x,209,n,{Speech,Meal});
-            else title(Hint,L"可导入 .wsk 动画，或拖动滑块录制选中键。",x,212,n);
+            else title(Hint,L"可导入 .wsk 动画，或拖动滑块录制选中键。"_ui,x,212,n);
             place(RecordInfo,x,243,n);
         }else{
-            labelRow(Text1,page==Mocap?L"面捕通道":L"输入信号",80,Signal);place(Diagnostic,x,108,n);
-            title(Text2,L"增益",x,137,n/3-5);title(Text3,L"偏移",x+n/3+2,137,n/3-6);title(Text4,L"平滑 ms",x+2*n/3+4,137,n/3-5);
+            labelRow(Text1,page==Mocap?L"面捕通道"_ui:L"输入信号"_ui,80,Signal);place(Diagnostic,x,108,n);
+            title(Text2,L"增益"_ui,x,137,n/3-5);title(Text3,L"偏移"_ui,x+n/3+2,137,n/3-6);title(Text4,L"平滑 ms"_ui,x+2*n/3+4,137,n/3-5);
             row(x,163,n,{Gain,Bias,Smooth});
             if(page==Drivers)row(x,199,n,{Map,Poke});
             else row(x,199,n,{Map,AutoMap});
-            title(Hint,page==Drivers?L"映射到左侧键。按住互动会向 in.touch 发送 1。":L"自动匹配同名键与角色方案。预览需面捕桥。",x,233,n);
+            title(Hint,page==Drivers?L"映射到左侧键。按住互动会向 in.touch 发送 1。"_ui:L"自动匹配同名键与角色方案。预览需面捕桥。"_ui,x,233,n);
             if(page==Mocap)place(CaptureInfo,x,259,n);
         }
     }else{
-        title(FileTitle,L"组合预设",left,49,90);
+        title(FileTitle,L"组合预设"_ui,left,49,90);
         place(Import,right-285,49,90);place(Load,right-188,49,88);place(Export,right-93,49,93);
-        title(Text1,L"生效对象",left,82,60);place(Scope,left+64,82,118);
-        title(Text2,L"优先级",left+190,82,45);place(Priority,left+241,82,51);
-        place(Rebind,left+300,82,right-left-420);place(Save,right-114,82,114);
+        title(Text1,L"生效对象"_ui,left,82,60);place(Scope,left+64,82,136);
+        title(Text2,L"优先级"_ui,left+208,82,48);place(Priority,left+260,82,51);
+        place(Rebind,left+319,82,right-left-439);place(Save,right-114,82,114);
         place(Doc,left,114,right-left,height-202);
         place(Take,right-120,height-80,120);
-        title(Hint,L"预设按装备载入，优先级 0 仅手动启用。保存后点重扫。",left,height-80,right-left-128);
+        title(Hint,L"预设按装备载入，优先级 0 仅手动启用。保存后点重扫。"_ui,left,height-80,right-left-128);
     }
     place(Info,left,bottom,right-left-246);
     place(Undo,right-240,bottom,45);place(Redo,right-190,bottom,45);
@@ -143,7 +145,7 @@ void layout(int next,int scale){
     for(int id=Who;id<=EndId;id++)if(auto c=h(id)){
         if(bool(GetWindowLongW(c,GWL_STYLE)&WS_VISIBLE)!=show[id])ShowWindow(c,show[id]?SW_SHOWNA:SW_HIDE);
     }
-    resume();
+    if(!relabeling)resume();
     RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
 }
 // The focused edit remains native for caret movement, IME and selection.
@@ -186,7 +188,7 @@ void drawActor(HDC dc,RECT r,U i,bool open,bool selected){
         if(selected)fill(dc,{r.left,r.top,r.left+px(3),r.bottom},c.brass);
         r.left+=px(10);r.right-=px(10);
     }
-    if(i>=actors.size()){type(dc,r,L"请选择角色",font,c.muted);return;}
+    if(i>=actors.size()){type(dc,r,L"请选择角色"_ui,font,c.muted);return;}
     const auto& entry=actors[i];
     auto ink=selected?c.brass:c.ink;
     if(!open){
@@ -225,12 +227,12 @@ void draw(const DRAWITEMSTRUCT& d){
         RECT name=r;name.left+=px(8);name.right-=px(55);
         auto& g=channel(visible[d.itemID]);
         bool total=master(d.itemID);
-        W text=children[d.itemID]?L"    └ "+wide(k.material)+(k.flags&WSK_NO_DELTA?L" · 无位移":L"")+L" · "+wide(k.name):
-            (title.section.empty()?L"":title.section+L" · ")+title.display(displayMode);
+        W text=children[d.itemID]?L"    └ "+wide(k.material)+(k.flags&WSK_NO_DELTA?L" · 无位移"_ui:L"")+L" · "+wide(k.name):
+            (title.section.empty()?L"":W(lang::tr(title.section.c_str()))+L" · ")+title.display(displayMode);
         if(total)text=(opened.contains(g.id)?L"▼  ":L"▶  ")+text;
         type(d.hDC,name,text,font,chosen?c.brass:c.ink);
         RECT tag=r;tag.left=tag.right-px(54);tag.right-=px(6);
-        W info=total?L"× "+std::to_wstring(g.members.size()):pins.contains(k.id)&&g.merged()?L"独立":part(k.part)+L" "+std::to_wstring(k.mesh);
+        W info=total?L"× "+std::to_wstring(g.members.size()):pins.contains(k.id)&&g.merged()?L"独立"_ui:part(k.part)+L" "+std::to_wstring(k.mesh);
         type(d.hDC,tag,info,font,c.muted,DT_RIGHT);
         line(d.hDC,r.left,r.bottom-1,r.right,r.bottom-1,c.rule);
         return;

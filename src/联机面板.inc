@@ -22,8 +22,8 @@ void browseNetwork(int direction){
     auto area=diagnosticRect(10,550,640,98);InvalidateRect(wnd,&area,FALSE);
 }
 std::wstring durationLabel(uint64_t ms){
-    if(ms<1000)return std::to_wstring(ms)+L" 毫秒";
-    return std::to_wstring(ms/1000)+L"."+std::to_wstring(ms%1000/100)+L" 秒";
+    if(ms<1000)return std::to_wstring(ms)+L" 毫秒"_ui;
+    return std::to_wstring(ms/1000)+L"."+std::to_wstring(ms%1000/100)+L" 秒"_ui;
 }
 std::wstring sizeLabel(uint64_t bytes){
     auto tenths=(bytes*10+524288)/1048576;
@@ -41,56 +41,63 @@ void drawNetwork(HDC dc){
     auto word=[&](int x,int y,int width,const std::wstring& value,HFONT f,COLORREF color,UINT align=DT_LEFT){
         type(dc,diagnosticRect(x,y,width,20),value,f,color,align);
     };
-    word(19,557,99,L"◆  同场诊断",buttonFont,tone.brass);
-    if(!network){word(127,557,360,L"正在核对同场装备与绘制状态…",font,tone.muted);return;}
+    word(19,557,99,L"◆  同场诊断"_ui,buttonFont,tone.brass);
+    if(!network){word(127,557,360,L"正在核对同场装备与绘制状态…"_ui,font,tone.muted);return;}
     const auto& a=*network;auto n=[](auto v){return std::to_wstring(v);};
     const auto total=a.people.size();
     auto row=std::find_if(a.people.begin(),a.people.end(),[](auto& it){return it.slot==inspected;});
-    auto info=L"同场 "+n(total)+L" 人   ·   有键 "+n(a.keyed)+L" 人   ·   独立绘制 "+n(a.separate)+L" 人";
-    if(a.npcs)info=L"猎人 "+n(total-a.npcs)+L"  ·  NPC "+n(a.npcs)+L"  ·  有键 "+n(a.keyed)+L"  ·  独绘 "+n(a.separate);
-    word(127,557,286,a.invalid?L"名册失效 · 等待本机定位":info,font,a.invalid?tone.brass:tone.ink);
+    auto info=L"同场 "_ui+n(total)+L" 人   ·   有键 "_ui+n(a.keyed)+L" 人   ·   独立绘制 "_ui+n(a.separate)+L" 人"_ui;
+    if(a.npcs)info=L"猎人 "_ui+n(total-a.npcs)+L"  ·  NPC "+n(a.npcs)+L"  ·  有键 "_ui+n(a.keyed)+L"  ·  独绘 "_ui+n(a.separate);
+    word(127,557,286,a.invalid?L"名册失效 · 等待本机定位"_ui:info,font,a.invalid?tone.brass:tone.ink);
     if(row!=a.people.end())word(415,557,62,n(1+(row-a.people.begin()))+L" / "+n(total),smallFont,tone.muted,DT_RIGHT);
     if(row!=a.people.end()){
         const auto& r=*row;
-        auto tag=std::wstring(r.local?L"本机":L"队友");
-        if(r.npc)tag=(r.cinematic?L"演出 ":L"NPC ")+n(r.npc+1000).substr(1);
+        auto tag=std::wstring(r.local?L"本机"_ui:L"队友"_ui);
+        if(r.npc)tag=(r.cinematic?L"演出 "_ui:L"NPC ")+n(r.npc+1000).substr(1);
         else if(r.slot)tag+=std::wstring(r.slot<10?L"  0":L"  ")+n(r.slot);
         word(19,579,78,tag,buttonFont,r.local?tone.brass:tone.jade);
-        auto outfitName=r.suit.empty()?std::wstring(L"等待装备"):wide(r.suit);
-        if(!r.scheme.empty())outfitName+=L"   ·   "+wide(r.scheme);
-        else if(r.keyed&&(!r.npc||r.compatible))outfitName+=L"   ·   自定义";
-        if(r.npc&&r.joints)outfitName+=L"   ·   "+n(r.joints)+L" 关节";
+        auto outfitName=r.suit.empty()?std::wstring(L"等待装备"_ui):wide(r.suit);
+        if(lang::english()&&!r.suit.empty()){
+            bool mixed=outfitName.starts_with(L"混搭 · ");
+            if(mixed)outfitName.erase(0,5);
+            auto split=outfitName.rfind(L"  ");
+            outfitName.replace(0,split,lang::tr(outfitName.substr(0,split).c_str()));
+            if(mixed)outfitName=L"Mixed · "+outfitName;
+        }
+        if(!r.scheme.empty())outfitName+=L"   ·   "+lang::profile(lang::tr(wide(r.scheme).c_str()));
+        else if(r.keyed&&(!r.npc||r.compatible))outfitName+=L"   ·   自定义"_ui;
+        if(r.npc&&r.joints)outfitName+=L"   ·   "+n(r.joints)+L" 关节"_ui;
         word(103,579,405,outfitName,font,tone.ink);
-        word(511,579,130,r.status,buttonFont,r.healthy?tone.jade:tone.brass,DT_RIGHT);
-        std::wstring signal=L"原生  ";
-        if(r.npc&&r.keyed&&!r.compatible)signal+=L"中性待机";
-        else if(!r.keyed||!r.automatic)signal+=L"未采样";
-        else if(r.shortHold)signal+=L"缺帧保持";
-        else if(!r.touched||r.status==L"缺少信号"||r.status==L"身份失效")signal+=L"暂无有效输入";
-        else if(r.ageChange<350)signal+=L"更新中";
-        else signal+=L"保持 "+durationLabel(r.ageChange)+(r.probe?L" · 探测":L"");
-        std::wstring draw=!r.independent?(r.local&&r.keyed&&!r.retries&&r.status!=L"等待初始化"&&r.status!=L"身份失效"?L"本机直绘":L"无独立绘制"):
-            (r.drawn?L"绘制  "+durationLabel(r.ageDraw)+L"前":L"暂无绘制记录");
-        std::wstring ref=(!r.keyed||!r.automatic)?L"仅控制本机":
-            (r.warmup<61?L"中性采样 "+n(r.warmup)+L"/61":r.confidence<5?L"临时参考":
-            r.confidence<61?L"校正中 "+n(r.confidence)+L"/61":L"中性已标定");
-        if(r.npc&&r.closedRest&&r.automatic&&r.keyed)ref=r.confidence<61?L"眯眼校正 "+n(r.confidence)+L"/61":L"眯眼参考";
-        if(r.npc&&r.keyed&&!r.compatible)ref=L"未驱动";
+        word(511,579,130,lang::tr(r.status.c_str()),buttonFont,r.healthy?tone.jade:tone.brass,DT_RIGHT);
+        std::wstring signal=L"原生  "_ui;
+        if(r.npc&&r.keyed&&!r.compatible)signal+=L"中性待机"_ui;
+        else if(!r.keyed||!r.automatic)signal+=L"未采样"_ui;
+        else if(r.shortHold)signal+=L"缺帧保持"_ui;
+        else if(!r.touched||r.status==L"缺少信号"||r.status==L"身份失效")signal+=L"暂无有效输入"_ui;
+        else if(r.ageChange<350)signal+=L"更新中"_ui;
+        else signal+=L"保持 "_ui+durationLabel(r.ageChange)+(r.probe?L" · 探测"_ui:L"");
+        std::wstring draw=!r.independent?(r.local&&r.keyed&&!r.retries&&r.status!=L"等待初始化"&&r.status!=L"身份失效"?L"本机直绘"_ui:L"无独立绘制"_ui):
+            (r.drawn?L"绘制  "_ui+durationLabel(r.ageDraw)+L"前"_ui:L"暂无绘制记录"_ui);
+        std::wstring ref=(!r.keyed||!r.automatic)?L"仅控制本机"_ui:
+            (r.warmup<61?L"中性采样 "_ui+n(r.warmup)+L"/61":r.confidence<5?L"临时参考"_ui:
+            r.confidence<61?L"校正中 "_ui+n(r.confidence)+L"/61":L"中性已标定"_ui);
+        if(r.npc&&r.closedRest&&r.automatic&&r.keyed)ref=r.confidence<61?L"眯眼校正 "_ui+n(r.confidence)+L"/61":L"眯眼参考"_ui;
+        if(r.npc&&r.keyed&&!r.compatible)ref=L"未驱动"_ui;
         word(19,601,199,signal,smallFont,tone.muted);
         word(222,601,167,draw,smallFont,tone.muted);
         word(391,601,140,ref,smallFont,tone.muted);
-    }else word(19,579,498,L"等待猎人进入场景",font,tone.ink);
-    std::wstring prep=L"分人绘制  "+a.setup;
-    if(!a.renderer&&a.attempts)prep+=L" · 代码 "+n(a.detail)+L" · "+durationLabel(a.retry)+L"后重试";
-    else if(row!=a.people.end()&&row->retries)prep=row->fault+L" · "+durationLabel(row->wait)+L"后重试";
+    }else word(19,579,498,L"等待猎人进入场景"_ui,font,tone.ink);
+    std::wstring prep=std::wstring(L"分人绘制  "_ui)+lang::tr(a.setup.c_str());
+    if(!a.renderer&&a.attempts)prep+=L" · 代码 "_ui+n(a.detail)+L" · "+durationLabel(a.retry)+L"后重试"_ui;
+    else if(row!=a.people.end()&&row->retries)prep=lang::fault(row->fault)+L" · "+durationLabel(row->wait)+L"后重试"_ui;
     else if(row!=a.people.end()&&row->npc&&a.renderer){
-        prep=npcDisplay(row->npc);
+        prep=lang::tr(npcDisplay(row->npc));
         if(!prep.empty())prep+=L"  ·  ";
-        if(row->compatible)prep+=row->feline?(row->joints==68?L"艾露面部（单眼同步）":row->integrated?L"艾露面部（身体内置）":L"艾露面部（独立）"):L"人形面部";
-        else prep+=L"无适用信号";
-        prep+=L"  ·  仅查看";
-    }else if(a.renderer)prep+=L" · 第 "+n(a.attempts)+L" 次";
-    std::wstring memory=L"独立缓冲  "+sizeLabel(a.bytes)+L" / "+n(a.budget>>20)+L" MiB   ·   已复用 "+n(a.recycles)+L" 次";
+        if(row->compatible)prep+=row->feline?(row->joints==68?L"艾露面部（单眼同步）"_ui:row->integrated?L"艾露面部（身体内置）"_ui:L"艾露面部（独立）"_ui):L"人形面部"_ui;
+        else prep+=L"无适用信号"_ui;
+        prep+=L"  ·  仅查看"_ui;
+    }else if(a.renderer)prep+=L" · 第 "_ui+n(a.attempts)+L" 次"_ui;
+    std::wstring memory=L"独立缓冲  "_ui+sizeLabel(a.bytes)+L" / "+n(a.budget>>20)+L" MiB   ·   已复用 "_ui+n(a.recycles)+L" 次"_ui;
     word(19,622,264,prep,smallFont,a.renderer?tone.muted:tone.brass);
     word(287,622,242,memory,smallFont,tone.muted);
 }

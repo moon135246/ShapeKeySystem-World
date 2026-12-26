@@ -15,7 +15,7 @@ Copyright (c) 2026 明月别枝(moon)
 | [Zycore](https://github.com/zyantific/zycore-c) 及合并源中的附带声明 | Zydis 依赖 | [内含声明](licenses/LICENSE.Zycore-Zydis-embedded) |
 | [ArmorVariantManager-World](https://github.com/moon135246/ArmorVariantManager-World) | 套装名称索引、角色识别和本机显隐数据兼容 | MIT · [原文](licenses/LICENSE.WorldDiff) |
 | [World Makeover](https://github.com/moon135246/WorldMakeover) 1.0.6 | NPC 简体中文名称索引，依据《世界》Steam 421810 的 `common/text/chr_names_chS.gmd`，与外观管理器的 `NpcNames.inc` 同源 | 索引代码沿用原有 [MIT 许可](https://github.com/moon135246/WorldMakeover/blob/4ff6ed3cc2e6b3b3847a76f216e0fde9bf25db8e/LICENSE)，游戏名词归原权利人所有 |
-| [World Plugin Hub](https://github.com/moon135246/WorldPluginHub) SDK v1 | 可选的原生子页面注册接口 | MIT · [原文](licenses/LICENSE.WorldPluginHub) |
+| [World Plugin Hub](https://github.com/moon135246/WorldPluginHub) SDK v1 | 可选的原生子页面注册接口和语言扩展 v1 | MIT · [原文](licenses/LICENSE.WorldPluginHub) |
 
 SafetyHook 使用发行版合并源码，Zydis 采用 4.1.0 合并源码。下载地址、提交号与文件摘要保存在仓库的 `third_party/SafetyHook/dependency-lock.json`。Hub 只使用 SDK 头文件，不附带平台程序。
 

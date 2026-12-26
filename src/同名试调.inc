@@ -65,8 +65,8 @@ void applyKeys(float value,bool release=false,bool initial=false){
             if(!blocked(item)&&!pins.contains(item.id))append(item);
         }
     }else append(*k);
-    if(edits.empty()&&!release){status(L"没有可联动的网格，请展开后恢复跟随");return;}
-    if(edits.size()>2048){status(L"超出单批限制，请分网格调整");return;}
+    if(edits.empty()&&!release){status(L"没有可联动的网格，请展开后恢复跟随"_ui);return;}
+    if(edits.size()>2048){status(L"超出单批限制，请分网格调整"_ui);return;}
     std::vector<WSK_Result> results(edits.size());
     int rc=locked([&](Registry& db)->int{
         auto actor=db.lookup(target);
@@ -77,14 +77,14 @@ void applyKeys(float value,bool release=false,bool initial=false){
             results[i].status=applyEdit(*actor,player,edits[i],results[i],now);
         return WSK_OK;
     });
-    if(rc==WSK_DISABLED){status(L"当前驱动已暂停");return;}
-    if(rc<0){status(L"角色或装备已变化，请刷新");return;}
+    if(rc==WSK_DISABLED){status(L"当前驱动已暂停"_ui);return;}
+    if(rc<0){status(L"角色或装备已变化，请刷新"_ui);return;}
     size_t failed=0,conflicts=0;
     for(auto& r:results){
         if(r.status<0)++failed;
         if(r.status==WSK_CONFLICT)++conflicts;
     }
-    if(failed&&failed==results.size()){status(L"当前通道不可用或已暂停");return;}
+    if(failed&&failed==results.size()){status(L"当前通道不可用或已暂停"_ui);return;}
     if(g){
         if(release||initial)masters.erase(g->id);else masters[g->id]=value;
         if(initial)initialGroups.insert(g->id);else initialGroups.erase(g->id);
@@ -94,8 +94,8 @@ void applyKeys(float value,bool release=false,bool initial=false){
         if(hi>lo)msg(Weight,TBM_SETPOS,1,int(1000*(value-lo)/(hi-lo)));
     }
     InvalidateRect(h(List),nullptr,FALSE);
-    status(failed?L"部分键不可用":conflicts?L"部分键已由其他来源控制":release?L"已恢复跟随":
-        initial&&g?L"已应用各网格的初始值":g?L"总值已应用，独立网格保留":L"已单独试调，恢复跟随可归还");
+    status(failed?L"部分键不可用"_ui:conflicts?L"部分键已由其他来源控制"_ui:release?L"已恢复跟随"_ui:
+        initial&&g?L"已应用各网格的初始值"_ui:g?L"总值已应用，独立网格保留"_ui:L"已单独试调，恢复跟随可归还"_ui);
 }
 std::map<S,std::vector<S>> autoSelectors()const{
     std::map<S,std::vector<S>> out;
@@ -138,7 +138,7 @@ void refreshKeyReadings(){
     auto g=selectedGroup();
     if(!g){
         if(getKey(target,k->id,k)<0)return;
-        W who=*k->owner?wide(k->owner):(k->flags&WSK_MANUAL)?L"手动":L"跟随";
+        W who=*k->owner?wide(k->owner):(k->flags&WSK_MANUAL)?L"手动"_ui:L"跟随"_ui;
         wchar_t buf[300]{};swprintf_s(buf,L"%.3f → %.3f    [%.2f, %.2f]    %s",k->current,k->target,k->low,k->high,who.c_str());set(Live,buf);
         return;
     }
@@ -152,8 +152,8 @@ void refreshKeyReadings(){
         return WSK_OK;
     })<0)return;
     auto v=summary(*g);
-    if(!v.count){set(Live,L"没有可用的装备通道");return;}
+    if(!v.count){set(Live,L"没有可用的装备通道"_ui);return;}
     wchar_t buf[160]{};
-    swprintf_s(buf,L"%s  %.3f  ·  %zu 跟随  %zu 独立",v.mixed?L"各网格不同":L"当前值",v.value,v.count-v.pins,v.pins);
+    swprintf_s(buf,L"%s  %.3f  ·  %zu 跟随  %zu 独立"_ui,v.mixed?L"各网格不同"_ui:L"当前值"_ui,v.value,v.count-v.pins,v.pins);
     set(Live,buf);
 }
