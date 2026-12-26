@@ -38,10 +38,10 @@ Use **Sculpt** to choose an actor, search by original name, Chinese translation,
 
 <p align="center">
   <img src="docs/images/panel-en.png" width="62%" alt="English Expression tab in the Hub with eyeBlinkLeft selected">
-  <img src="docs/images/mirror.png" width="35%" alt="Face mirror showing the hunter from the front in Free mode">
+  <img src="docs/images/mirror-en.png" width="35%" alt="Face mirror showing the hunter from the front in Free mode">
 </p>
 
-<p align="center"><sub>Separate test views. The English panel shows the Direwolf sample with ARKit 52. The mirror shows a Thermae outfit following the hunter's expression, with the toolbar in Chinese.</sub></p>
+<p align="center"><sub>The panel shows the Direwolf sample with ARKit 52. The mirror shows the Thermae set in a separate preview with automatic expressions enabled.</sub></p>
 
 ## For players
 
@@ -74,9 +74,9 @@ The plugin calibrates eyelid movement to your hunter's eye shape. Watch a natura
 - Adjust a few keys in **Sculpt**, click **Add trial keys**, and edit them under **Key groups**. Preview the result, then save it in **Presets**. You can also load [example presets](sdk/examples/).
 - **Capture** needs an external input source. See the [setup instructions (Chinese)](sdk/组合编辑.md#面捕自动匹配).
 
-![The Sculpt tab with the Actor list open, showing six actors, their gear, and key counts in Chinese](docs/images/roles.png)
+![The Actor list on the Sculpt tab with Pub Resource Manager selected and 489 keys for each actor](docs/images/roles-en.png)
 
-This sample roster shows six actors wearing the Thermae set. In the Chinese screenshot, 编辑角色 is **Actor**. The mirror always shows your own hunter.
+This sample roster shows your hunter and five NPCs wearing the Thermae set. Selecting **Pub Resource Manager** changes whose keys you edit. The mirror still shows your hunter.
 
 ### 4. Frequently asked questions
 

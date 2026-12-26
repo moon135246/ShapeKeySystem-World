@@ -108,9 +108,9 @@ On **Expression** or **Sculpt**, use the [name selector](#interface-language) to
 
 ## Face mirror
 
-<img src="../docs/images/mirror.png" width="330" alt="Mirror in Free mode with Face framing, scene lighting, and automatic expressions. The example uses the Chinese toolbar.">
+<img src="../docs/images/mirror-en.png" width="330" alt="Face mirror in Free mode with Face selected, scene lighting, and automatic expressions">
 
-The screenshot shows the Chinese toolbar. Click **Face mirror** and choose **Face** (面部), **Torso** (半身), or **Full** (全身). The mirror camera is independent of the game camera. You can close the Hub panel and keep watching your character, then reopen the Hub to adjust settings.
+Click **Face mirror** and choose **Face**, **Torso**, or **Full**. The mirror camera is independent of the game camera. You can close the Hub panel and keep watching your character, then reopen the Hub to adjust settings.
 
 For Mizuki and Shinano, the mirror estimates closure for each eye from blink, smiling-eye, half-closed, and lower-lid movements. It estimates jaw opening from five vowel shapes. These readings range from 0 to 1 and describe the combined movement. For a single manual adjustment, use the key value in the main panel.
 
@@ -128,7 +128,7 @@ Hiding and restoring the tools preserves the view, zoom, and render settings. Af
 
 ### Rendering modes
 
-**Free** (自由) tries to use locally available models, materials, textures, and compatible shaders. **Scene** and **Studio** indicate the current lighting. The renderer handles each visible mesh separately.
+**Free** tries to use locally available models, materials, textures, and compatible shaders. **Scene** and **Studio** indicate the current lighting. The renderer handles each visible mesh separately.
 
 | Status | What it means |
 | --- | --- |
@@ -137,7 +137,7 @@ Hiding and restoring the tools preserves the view, zoom, and render settings. Af
 | **Approx.** | The mirror approximates a material because of custom skinning, scene-specific inputs, or missing textures. |
 | **Fallback** | Free rendering itself is unavailable, so the mirror uses Classic. |
 
-**Classic** (经典) uses the built-in preview renderer. Missing assets, transparency, effects, and lighting can all change the preview. Check the main game view for the final appearance.
+**Classic** uses the built-in preview renderer. Missing assets, transparency, effects, and lighting can all change the preview. Check the main game view for the final appearance.
 
 In Free mode, the mirror uses the scene lights it can access. Dynamic face compositing, reflections, refraction, snow, wind on vegetation, and water ripples may look different. The `native` count in the mirror log tells you how many meshes use native shader pairs. It cannot tell you whether the two views match visually.
 
