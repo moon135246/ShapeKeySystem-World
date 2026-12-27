@@ -1,6 +1,7 @@
 // Rebuild a private shadow atlas for the hunter. We only import light parameters.
 // No shadow, colour or depth surface in this pipeline belongs to the game.
-bool shadowCamera(Lamp& lamp,unsigned index,const LensSample& lens,Bind& vp){
+struct ShadowView { Bind vp;bool perspective; };
+bool shadowCamera(Lamp& lamp,unsigned index,const LensSample& lens,ShadowView& tile){
     using namespace DirectX;
     auto center=XMVectorSet(lens.position[0],lens.position[1]+95,lens.position[2],1);
     XMMATRIX matrix;
@@ -34,7 +35,8 @@ bool shadowCamera(Lamp& lamp,unsigned index,const LensSample& lens,Bind& vp){
     lamp.atlas[2]=lamp.atlas[3]=0;
     lamp.fields[0]|=0x01000000;
     // The material programs compare 1-z against a reversed D32 atlas.
-    XMStoreFloat4x4(&vp,matrix*XMMatrixScaling(1,1,-1)*XMMatrixTranslation(0,0,1));
+    tile.perspective=lamp.kind()==3;
+    XMStoreFloat4x4(&tile.vp,matrix*XMMatrixScaling(1,1,-1)*XMMatrixTranslation(0,0,1));
     return true;
 }
 void drawGeometry(const Geometry& m){
@@ -43,7 +45,7 @@ void drawGeometry(const Geometry& m){
     ctx->IASetIndexBuffer(m.indices.Get(),DXGI_FORMAT_R16_UINT,0);
     ctx->DrawIndexed(m.size,0,0);
 }
-void castShadows(const Bind (&projections)[4]){
+void castShadows(const ShadowView (&projections)[4]){
     auto& kit=scene;
     if(!kit.casting)return;
     if(!kit.shadowDepth){
@@ -58,12 +60,14 @@ void castShadows(const Bind (&projections)[4]){
     ctx->OMSetDepthStencilState(reverseZ.Get(),0);
     ctx->ClearDepthStencilView(kit.shadowDepth.Get(),D3D11_CLEAR_DEPTH,0,0);
     ctx->PSSetSamplers(0,1,regular.GetAddressOf());
-    ctx->RSSetState(kit.shadowState.Get());ctx->PSSetShader(kit.shadowPixel.Get(),nullptr,0);
+    ctx->PSSetShader(kit.shadowPixel.Get(),nullptr,0);
     float lightView[67][4]{};
     for(unsigned i=0;i<kit.casting;i++){
         D3D11_VIEWPORT vp{float(i&1)*kit.cell,float(i>>1)*kit.cell,float(kit.cell),float(kit.cell),0,1};
         ctx->RSSetViewports(1,&vp);
-        memcpy(lightView,&projections[i],sizeof(Bind));
+        const auto& tile=projections[i];
+        ctx->RSSetState(tile.perspective?kit.spotShadowState.Get():kit.shadowState.Get());
+        memcpy(lightView,&tile.vp,sizeof(Bind));
         ctx->UpdateSubresource(kit.view.Get(),0,nullptr,lightView,0,0);
         for(auto& m:meshes)if(m.visible&&!m.material.blend&&m.material.layout&&m.material.layout->caster){
             kit.vertex(ctx.Get(),m.material,m.slot);

@@ -38,8 +38,8 @@ void mirrorResolve(Device& device){
     auto cb=device.make(D3D11_BIND_CONSTANT_BUFFER,D3D11_USAGE_DEFAULT,Bytes(64));
     ctx->PSSetConstantBuffers(0,1,cb.GetAddressOf());
     using Pixel=std::array<float,4>;
-    auto run=[&](Pixel color,float contrast=1.f){
-        float params[16]{};params[11]=-1-contrast;params[12]=params[14]=1;
+    auto run=[&](Pixel color,float contrast=1.f,float reduction=0.f){
+        float params[16]{};params[11]=-1-contrast;params[12]=params[14]=1;params[15]=reduction;
         ctx->UpdateSubresource(cb.Get(),0,nullptr,params,0,0);
         ctx->UpdateSubresource(input.Get(),0,nullptr,color.data(),sizeof(Pixel),0);
         ID3D11ShaderResourceView* nil=nullptr;ctx->PSSetShaderResources(2,1,&nil);
@@ -64,7 +64,8 @@ void mirrorResolve(Device& device){
     auto high=run(pale),mid=run(pale,.5f),studio=run(pale,0);
     check(.70f<high[1]&&high[1]<.8f&&high[1]<mid[1]&&mid[1]<studio[1],"pale highlight control");
     auto skyHigh=run(sky),skyBase=run(sky,0);
-    check(skyHigh==skyBase,"sky must not emit or change exposure");
+    check(skyHigh==skyBase&&run(sky,.6f,.4f)==skyBase,"sky must not emit or change exposure");
+    check(run({10,10,10,1},1,.5f)==high,"same exposure before glare and resolve");
     auto blue=run({1,2,12,1});
     check(blue[2]>.9f&&blue[0]<blue[1]&&blue[1]<.7f,"coloured highlight separation");
     ctx->ClearState();

@@ -38,6 +38,7 @@ struct LightPlan {
     std::array<Candidate,256> candidates;
     unsigned count{};
     float direct{};
+    float missingSun{},dimSun{};
     static float luma(float r,float g,float b){
         return std::max(0.f,.2126f*r+.7152f*g+.0722f*b);
     }
@@ -72,12 +73,27 @@ struct LightPlan {
             return a.priority==b.priority?a.index<b.index:a.priority>b.priority;
         });
     }
-    float contrast(const float (&sh)[7][4])const{
-        // Calibrated against the inventory, hub and high-contrast character
-        // preview. Bound the ratio in unlit rooms and ease between responses.
-        const float fill=std::max(.2f,luma(sh[0][3],sh[1][3],sh[2][3]));
-        const float t=std::clamp(direct/(200.f*fill)-1.f,0.f,1.f);
+    static float ease(float t){
+        t=std::clamp(t,0.f,1.f);
         return t*t*(3.f-2.f*t);
+    }
+    void observePrimary(const Lamp& src,float scale){
+        // Use the original key, before limiting it for the private atlas.
+        // Local lights and ambient fill can stay fixed as daylight fades.
+        // Ease out before full daylight. The observed primary luminance
+        // is ~38 at night and ~115 by day, but at dawn the local preview
+        // already looks daylit. Keep the correction bounded at both ends.
+        const float key=luma(src.color[0],src.color[1],src.color[2]);
+        missingSun=1.f-scale;
+        dimSun=missingSun*.65f*ease((70.f-key)/38.f);
+    }
+    float contrast(const float (&sh)[7][4])const{
+        // With a bright outdoor key behind a world shadow, the ambient term
+        // still includes sky light. Waiting for the studio spot/fill ratio
+        // would leave even a strong local key on the soft display curve.
+        const float fill=std::max(.2f,luma(sh[0][3],sh[1][3],sh[2][3]));
+        const float ratio=direct/fill;
+        return std::max(ease((ratio-200.f)/200.f),missingSun*ease((ratio-80.f)/120.f));
     }
 };
 struct LightData {
@@ -86,6 +102,18 @@ struct LightData {
     float sh[7][4]{};
     float matrices[32]{};
     uint32_t ranges[8]{};
+    // The private atlas only contains the hunter. A primary directional
+    // can require world occlusion even without a per-lamp projected mask
+    // (shadowed sun + frame flag 4 in the gathering hub). Use the original
+    // table index before filtering and repacking the light buffer.
+    float primaryScale(unsigned index,const Lamp& lamp)const{
+        if(lamp.kind()!=1||(primary!=index&&primary!=offset+index))return 1;
+        const auto bits=lamp.fields[0];
+        if(!(bits&0x04000000)&&!((flags&4)&&(bits&0x01000000)))return 1;
+        const float ambient=std::max({sh[0][3],sh[1][3],sh[2][3]});
+        const float peak=std::max({.001f,lamp.color[0],lamp.color[1],lamp.color[2]});
+        return std::clamp(3.14159265f*ambient/peak,.05f,1.f);
+    }
 };
 static_assert(sizeof(LightData)==304);
 struct SceneLight {

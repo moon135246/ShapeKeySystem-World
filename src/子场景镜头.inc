@@ -48,7 +48,7 @@ void subsceneFrame(Uniforms& state,const Frame& frame){
         memcpy(cb.sh,sample.data.sh,sizeof cb.sh);
         memcpy(cb.controls,sample.data.controls,sizeof cb.controls);
         std::array<Lamp,256> drawLights{};
-        Bind shadows[4]{};
+        ShadowView shadows[4]{};
         LightPlan plan;
         for(unsigned i=0;i<sample.data.count;i++){
             const Lamp& src=sample.params[i];
@@ -64,18 +64,10 @@ void subsceneFrame(Uniforms& state,const Frame& frame){
             plan.add(cb.count,src,frame.body.lens.position);
             auto& dst=drawLights[cb.count++];
             dst=src;dst.fields[0]&=0xffff;
-            // The primary directional light can depend on a projected world mask.
-            // White would inject full sunlight even under a roof. In its absence,
-            // bound that one light by the sampled ambient irradiance. Keep its hue,
-            // direction and local shadow, without touching any unmasked lights.
-            if(src.kind()==1&&(src.fields[0]&0x04000000)&&
-               (sample.data.primary==i||sample.data.primary==sample.data.offset+i)){
-                float ambient=0,peak=0;
-                for(unsigned k=0;k<3;k++){
-                    ambient=std::max(ambient,cb.sh[k][3]);peak=std::max(peak,src.color[k]);
-                }
-                const float attenuation=std::clamp(3.14159265f*ambient/std::max(.001f,peak),.05f,1.f);
-                for(unsigned k=0;k<3;k++)dst.color[k]*=attenuation;
+            const float scale=sample.data.primaryScale(i,src);
+            if(scale<1){
+                for(unsigned k=0;k<3;k++)dst.color[k]*=scale;
+                plan.observePrimary(src,scale);
             }
         }
         plan.prioritize(unsigned(std::size(shadows)));
@@ -83,7 +75,9 @@ void subsceneFrame(Uniforms& state,const Frame& frame){
             auto& lamp=drawLights[plan.candidates[i].index];
             if(shadowCamera(lamp,kit.casting,frame.body.lens,shadows[kit.casting]))++kit.casting;
         }
-        state.frame[3]=-1.f-plan.contrast(cb.sh);
+        const float contrast=plan.contrast(cb.sh);
+        state.frame[3]=-1.f-contrast;
+        state.info[3]=contrast*plan.dimSun;
         kit.lamps=cb.count;
         set(kit.time,sample.timing);set(kit.global,sample.global);
         kit.environment(ctx.Get(),cb.sh);

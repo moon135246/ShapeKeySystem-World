@@ -78,6 +78,36 @@ void mirrorLightTest(){
     check(std::abs(plan.contrast(sh)-.5f)<.001f,"intermediate spotlight contrast");
     for(auto& term:sh)term[3]=plan.direct/100.f;
     check(plan.contrast(sh)==0,"preserve soft fill");
+    LightData sky{};
+    sky.flags=4;sky.offset=16;sky.primary=17;
+    for(auto& term:sky.sh)term[3]=1.f;
+    sun.fields[0]=0x1b00ff01;
+    const float scale=sky.primaryScale(1,sun);
+    check(std::abs(scale-.05f)<.001f&&sky.primaryScale(0,sun)==1,"shadowed sun in a roofed hub");
+    sky.primary=1;
+    check(sky.primaryScale(1,sun)==scale&&sky.primaryScale(1,spot)==1,"relative index and local light");
+    sky.flags=0;
+    check(sky.primaryScale(1,sun)==1,"no frame occlusion or projected mask");
+    sun.fields[0]|=0x04000000;
+    check(sky.primaryScale(1,sun)==scale,"projected primary remains bounded");
+    sun.color[0]=sun.color[1]=sun.color[2]=1;
+    check(sky.primaryScale(1,sun)==1,"weak sun stays unchanged");
+    sun.color[0]=sun.color[1]=sun.color[2]=110;
+    plan.observePrimary(sun,scale);
+    plan.direct=10;
+    check(plan.contrast(sky.sh)==0&&plan.dimSun==0,"sky without strong spots");
+    plan.direct=140;
+    check(std::abs(plan.contrast(sky.sh)-.475f)<.001f,"local key under sky fill");
+    auto dim=[&](float key){
+        sun.color[0]=sun.color[1]=sun.color[2]=key;
+        plan.observePrimary(sun,scale);
+        return plan.dimSun;
+    };
+    const float night=dim(38),dawn=dim(60),morning=dim(72);
+    check(night>.55f&&night<.65f&&dawn>0&&dawn<.12f&&morning==0,"dim sky and dawn transition");
+    check(dim(12)==dim(24),"cap low light correction");
+    plan.direct=410;
+    check(plan.contrast(sky.sh)==1,"strong studio spots");
     std::cout<<"PASS mirror shadow priority, coverage and contrast\n";
 }
 

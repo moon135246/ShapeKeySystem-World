@@ -74,7 +74,7 @@ struct Kit {
     unsigned approximated{},defaultsUsed{},visibleApprox{};
     ComPtr<ID3D11Buffer> zeros;
     ComPtr<ID3D11ShaderResourceView> defaults[5];
-    ComPtr<ID3D11RasterizerState> back,both,shadowState;
+    ComPtr<ID3D11RasterizerState> back,both,shadowState,spotShadowState;
     ComPtr<ID3D11SamplerState> depthCompare;
     ComPtr<ID3D11PixelShader> shadowPixel;
     ComPtr<ID3D11DepthStencilView> shadowDepth;
@@ -206,6 +206,11 @@ struct Kit {
         need(dev->CreateRasterizerState(&rs,&both),"two sided subscene");
         rs.DepthBias=-850;rs.SlopeScaledDepthBias=-1.8f;rs.DepthBiasClamp=-.0015f;
         need(dev->CreateRasterizerState(&rs,&shadowState),"subscene caster");
+        // A near perspective light has much steeper depth gradients than
+        // the orthographic sun. Let its slope bias cover grazing texels
+        // without increasing the constant bias or moving flat surfaces.
+        rs.DepthBiasClamp=-.0045f;
+        need(dev->CreateRasterizerState(&rs,&spotShadowState),"spot caster");
         D3D11_SAMPLER_DESC cmp{};
         cmp.Filter=D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;cmp.ComparisonFunc=D3D11_COMPARISON_GREATER_EQUAL;
         cmp.AddressU=cmp.AddressV=cmp.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;cmp.MaxLOD=D3D11_FLOAT32_MAX;

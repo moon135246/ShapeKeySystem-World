@@ -3,7 +3,7 @@ cbuffer Settings:register(b0) {
     float4 spin;   // cos yaw, sin yaw, cos pitch, sin pitch
     float4 lens;   // xy scale, 1/f, pivot y
     float4 frame;  // offset xy, pivot z, material (HDR: -1 minus spotlight contrast)
-    float4 info;   // width / height, view, pixel step, effect clock
+    float4 info;   // width / height, view, pixel step, effect clock (HDR resolve: exposure reduction)
 };
 Texture2D baseTex:register(t0);
 Texture2D<float> depthMap:register(t1);
@@ -198,6 +198,11 @@ float4 SkyPS(Full v):SV_Target{
     return float4(frame.w<0?pow(abs(col),1.62)*4.0:col,0);
 }
 // Harvest only bright material pixels and scatter their light in screen space.
+// Apply the same exposure to model radiance before bloom and resolve.
+// Sky pixels have zero coverage. The blurred light is already exposed.
+float3 exposed(float4 sample){
+    return sample.rgb*(1.-info.w*saturate(sample.a));
+}
 // Keep sky stars and the dial out of the glare buffer.
 float4 LuminousPS(Full v):SV_Target{
     float2 pixel=info.z*float2(1./info.x,1.);
@@ -205,7 +210,7 @@ float4 LuminousPS(Full v):SV_Target{
     [unroll]for(int i=0;i<4;++i)[unroll]for(int j=0;j<4;++j){
         float2 uv=v.uv+pixel*(float2(i,j)-1.5);
         float4 sample=baseTex.SampleLevel(linearSampler,clamp(uv,.5*pixel,1.-.5*pixel),0);
-        float3 rgb=clamp(sample.rgb,0.,25.);
+        float3 rgb=clamp(exposed(sample),0.,25.);
         float intensity=max(rgb.r,max(rgb.g,rgb.b));
         float soft=smoothstep(2.4,7.2,intensity)*saturate(sample.a*16.);
         // Under strong spots scatter only energy above the knee. Preserve the
@@ -248,7 +253,7 @@ float4 QuadPS(Full v):SV_Target{
         float peak=max(glare.x,max(glare.y,glare.z));
         float chroma=peak-min(glare.x,min(glare.y,glare.z));
         float scatter=.12+.242*smoothstep(1.6,4.,peak)+.36*smoothstep(.235,1.18,chroma);
-        float3 hdr=clamp(color+lerp(scatter,.28,contrast)*glare,0.,40.);
+        float3 hdr=clamp(exposed(source)+lerp(scatter,.28,contrast)*glare,0.,40.);
         float3 encoded=studioDisplay(hdr);
         // Soft display-space toe and shoulder. Maintain cool shadows and retain
         // the chroma of thin coloured layers against bright neighbouring channels.
