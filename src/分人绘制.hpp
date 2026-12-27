@@ -3,6 +3,7 @@
 #include "绘制寿命.hpp"
 #include "设备归属.hpp"
 #include <atomic>
+#include <filesystem>
 #include <memory>
 #include <vector>
 #include <algorithm>
@@ -21,7 +22,7 @@ struct SetupResult {
     SetupStage stage=SetupStage::Idle;
     int detail=0;
     uint64_t checkUs{},createUs{},enableUs{};
-    int nearPool{}; // DX12 only: 1 reserved, 0 standard path, -1 retrying
+    int nearPool{}; // 1 reserved, 0 standard path, -1 retrying
     bool ok()const{return stage==SetupStage::Ready;}
     const char* name()const{
         constexpr const char* labels[]={"idle","wait-dlss","check-start","check-body","check-end","create-begin","create-end","check-length","enable-end","enable-begin","ready"};
@@ -124,12 +125,16 @@ inline bool identify(Route& r,const Equipped& id,unsigned slot,const Mesh& mesh,
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 #ifdef SKS_FAULT_TEST
+inline int primeDrawPool(const std::filesystem::path&){return 0;}
+inline void pollDrawPool(uint64_t){}
 inline SetupResult prepare11(){return {SetupStage::Ready};}
 inline SetupResult prepare(){return {SetupStage::Ready};}
 inline void publish(const Routes&){}
 inline void suspend(){}
 inline std::string report(){return {};}
 #else
+int primeDrawPool(const std::filesystem::path& root) noexcept;
+void pollDrawPool(uint64_t now) noexcept;
 SetupResult prepare11();
 SetupResult prepare();
 void publish(const Routes&);

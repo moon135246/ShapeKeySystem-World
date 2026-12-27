@@ -2,6 +2,7 @@
 #include "版本.hpp"
 #include "../third_party/WorldPluginHub/WorldPluginHubLanguage.h"
 #include "界面语言.hpp"
+#include "独立快捷键.hpp"
 #include <atomic>
 #include <cstdint>
 
@@ -12,13 +13,6 @@ inline constexpr wchar_t version[]=SKS_UI_WIDE(SKS_VERSION);
 #undef SKS_UI_WIDE
 #undef SKS_UI_WIDE_INNER
 inline constexpr char identity[]="world.shapekeys";
-// The Hub owns its shortcuts. Only the standalone worker uses this binding.
-inline constexpr int popupKeyId=1;
-inline constexpr UINT popupKey=VK_NEXT; // Page Down
-inline constexpr wchar_t popupKeyName[]=L"PgDn";
-inline bool popupKeyMessage(const MSG& msg) noexcept {
-    return !msg.hwnd&&msg.message==WM_HOTKEY&&msg.wParam==popupKeyId&&HIWORD(msg.lParam)==popupKey;
-}
 inline constexpr wchar_t displayName[]=L"形态键系统";
 inline constexpr wchar_t description[]=L"浏览装备形态键，预览表情、绑定原生动作或打开独立表情镜。";
 inline constexpr UINT languageChanged=WM_APP+23;

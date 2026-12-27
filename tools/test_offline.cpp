@@ -472,7 +472,7 @@ void mirrorDisplayTest(const fs::path& out){
     check(policy.canShow(nullptr),"windowed mirror remains independent");
     std::cout<<"PASS fullscreen mirror handoff, borderless and windowed preferences\n";
 }
-void shortcutTest() {
+void shortcutTest(const fs::path& out) {
     namespace ui=platform;
     MSG msg{};
     msg.message=WM_HOTKEY;
@@ -480,6 +480,40 @@ void shortcutTest() {
     msg.lParam=MAKELPARAM(0,VK_NEXT);
     check(ui::popupKey==VK_NEXT && std::wstring_view(ui::popupKeyName)==L"PgDn"
           && ui::popupKeyMessage(msg), "standalone Page Down");
+    {
+        const auto root=out/L"mock-opti";
+        fs::create_directories(root);
+        auto choose=[&](bool active=true){
+            return ui::standaloneShortcuts(root,active).bind([](UINT){return true;});
+        };
+        auto config=[&](const char* body){
+            std::ofstream file(root/L"OptiScaler.ini",std::ios::binary);
+            file<<"[Menu]\r\n"<<body;file.close();check(bool(file),"shortcut config");
+        };
+        config("FpsCycleShortcutKey=auto\r\nShortcutKey=0x2D\r\n");
+        check(choose(false)==VK_NEXT&&!ui::optiActive(root),"leftover INI");
+        check(choose()==VK_F11&&!ui::popupKeyMessage(msg,VK_F11),"OptiScaler default");
+        auto keys=ui::standaloneShortcuts(root,true);
+        check(keys.bind([](UINT key){return key!=VK_F11;})==VK_F6&&!keys.contains(VK_F7),"registered F11, leave F7 for Lua");
+        check(!keys.contains(VK_NEXT)&&!keys.bind([](UINT){return false;}),"all alternatives unavailable");
+        config("FpsCycleShortcutKey=-1\r\n");
+        check(choose()==VK_NEXT,"disabled cycle key");
+        config("FpsCycleShortcutKey=0x23\r\n");
+        check(choose()==VK_NEXT,"rebound cycle key");
+        config("OverlayMenu=false\r\n");
+        check(choose()==VK_NEXT,"disabled menu");
+        config("ShortcutKey=0x7A\r\nFpsCycleShortcutKey=0x22\r\n");
+        check(choose()==VK_F6,"avoid conflicting F11");
+        config("FpsCycleShortcutKey=0x7A\r\nFpsShortcutKey=22\r\nFGShortcutKey=0x75\r\n");
+        check(choose()==VK_F5,"hex key and reserved alternatives");
+        config("FpsCycleShortcutKey=0x22\r\nFpsShortcutKey=0x7a\r\nShortcutKey=0x75\r\nFGShortcutKey=0x74\r\n");
+        check(choose()==VK_F3,"last alternative");
+        MSG alt=msg;alt.lParam=MAKELPARAM(MOD_CONTROL,VK_F11);
+        check(ui::popupKeyMessage(alt,VK_F11)&&!ui::popupKeyMessage(alt)&&!ui::popupKeyMessage(alt,0),"alternate hotkey");
+        alt.lParam=MAKELPARAM(0,VK_F11);
+        check(!ui::popupKeyMessage(alt,VK_F11),"modifier required");
+        std::cout<<"PASS OptiScaler shortcut defaults, overrides, modifier and stale messages\n";
+    }
     for (const auto other : {VK_F8,VK_HOME,VK_F9,VK_PRIOR}) {
         msg.lParam=MAKELPARAM(0,other);
         check(!ui::popupKeyMessage(msg), "unexpected standalone shortcut");
@@ -889,7 +923,7 @@ int wmain(int argc, wchar_t** argv) {
         mirrorDisplayTest(argv[1]);vertexPolicyTest();placeholderTest();
         sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();
-        npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
+        npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {

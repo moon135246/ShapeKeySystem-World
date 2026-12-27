@@ -786,10 +786,10 @@ void widgets(bool detailsOnly=false){
         button(Language,lang::target(),260,20,91,29);
         button(MirrorButton,L"打开表情镜",363,20,104,29);
         button(NameMode,L"中文",311,158,79,23);
-        stat(L"",LiveMode,504,27,54);
+        stat(L"",LiveMode,embedded?504:478,27,54);
         if(!embedded){
-            const auto label=std::wstring(platform::popupKeyName)+L"   收起"_ui;
-            button(ClosePanel,L"",565,22,84,25);caption(ClosePanel,label);
+            const auto label=std::wstring(platform::keyLabel(data->standaloneKey))+L"   收起"_ui;
+            button(ClosePanel,L"",540,22,109,25);caption(ClosePanel,label);
         }
         auto slot=child(L"STATIC",L"等待装备载入形态键"_ui,SS_NOTIFY|SS_NOPREFIX|SS_ENDELLIPSIS,Slot,101,82,533,20);
         tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
@@ -897,7 +897,7 @@ void updateLanguage(){
     SendMessageW(tip,TTM_POP,0,0);
     for(int id=Slot;id<=LastControl;id++)
         if(id!=Language&&baseCaption[id]&&h(id))caption(id,lang::tr(baseCaption[id]));
-    if(!embedded)caption(ClosePanel,std::wstring(platform::popupKeyName)+L"   收起"_ui);
+    if(!embedded)caption(ClosePanel,std::wstring(platform::keyLabel(data->standaloneKey))+L"   收起"_ui);
     caption(MirrorButton,mirror::showing()?L"关闭表情镜"_ui:L"打开表情镜"_ui);
     caption(Advanced,expanded?L"收起高级设置"_ui:L"展开高级设置"_ui);
     int category=sel(Category);

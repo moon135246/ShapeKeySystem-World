@@ -12,6 +12,7 @@
     bool prepareRenderer(uint64_t now,bool demand){
         auto& a=renderer;
         if(a.last.ok())return true;
+        instance::pollDrawPool(now);
         if(!a.warmAt)a.warmAt=now+500;
         if(!demand&&now<a.warmAt)return false;
         if(demand&&!a.requested){
@@ -43,7 +44,7 @@
                 " enable_us="+std::to_string(a.last.enableUs)+" total_us="+std::to_string(a.lastUs)+
                 " retry_ms="+std::to_string(a.due?a.due-now:0)+" elapsed_ms="+std::to_string(now-a.first)+
                 " held="+std::to_string(a.held)+" basis_reads="+std::to_string(a.basisReads)+
-                (swap11?"":" near_pool="+std::to_string(a.last.nearPool)));
+                (swap11&&!a.last.nearPool?"":" near_pool="+std::to_string(a.last.nearPool)));
             a.lastLog=now;
         }
         return a.last.ok();

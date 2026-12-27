@@ -9,30 +9,38 @@ namespace {
 // immediately after the normal draw, including the WorldDiff dissolve branch.
 // Do not replace DrawIndexedInstanced, patch WorldDiff, or touch its setup site.
 constexpr uintptr_t indexed=0x259d740;
+constexpr uintptr_t frame11=0x23aa309;
 // mhw_dlss (Astera Loader) hashes this whole function before it starts, and stays
 // on "Starting" for good when the bytes differ. Its last step is its own hook on
 // the entry, so a changed entry means the checks are over. The two draw hooks
 // sit further down and are still original then.
 constexpr unsigned char entryBytes[]={0x48,0x89,0x5c,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xec,0x30,0x48};
 constexpr uint64_t dlssWaitMs=120000;
-// Only the DX12 worker touches this pool. A late allocation can fall back to
+// Only the SKS worker touches this pool. A late allocation can fall back to
 // 14 bytes at both sites after the scene fills nearby address space. Reserve
 // one SafetyHook block while space is still available, without creating any
 // hook or editing the 214-byte function inspected by MHW DLSS.
 struct DrawPool {
     std::shared_ptr<safetyhook::Allocator> allocator;
-    uint64_t retryAt{};
+    uint64_t retryAt{},startupUntil{};
+    int status()const{return allocator?1:startupUntil?-1:0;}
     void reserve(unsigned char* draw,uint64_t now){
         if(allocator||now<retryAt)return;
-        retryAt=now+2000;
+        retryAt=now+(now<startupUntil?250:2000);
         auto pool=safetyhook::Allocator::create();
-        // Leave room for the entire block and both sites inside rel32 range.
-        auto page=pool->allocate_near({draw+0x63,draw+0xd0},4096,0x7ffe0000);
+        // At startup the API is still unknown. All five DX11 locations
+        // and the two DX12 locations are between these two endpoints.
+        auto first=startupUntil?draw-(indexed-frame11):draw+0x63;
+        auto page=pool->allocate_near({first,draw+0xd0},4096,0x7ffe0000);
         if(page)allocator=std::move(pool);
         // Allocation destruction returns the slice to this dedicated pool.
         // The pool retains the backing block for both MidHook::create calls.
     }
 };
+DrawPool& drawPool(){
+    static DrawPool pool;
+    return pool;
+}
 constexpr unsigned char beforeBytes[]={0x4c,0x8b,0x81,0x60,0x01,0,0,0x48,0x8b,0x91,0x68,0x01,0,0};
 constexpr unsigned char endBytes[]={0x48,0x83,0xc4,0x30,0x5f,0xc3};
 constexpr unsigned char savedRegs[]={0x48,0x8b,0x5c,0x24,0x40,0x48,0x8b,0x74,0x24,0x48};
@@ -164,6 +172,28 @@ void after(safetyhook::Context& ctx){
 }
 }
 #include "DX11绘制.inc"
+void pollDrawPool(uint64_t now) noexcept {
+    auto& pool=drawPool();
+    if(!pool.startupUntil||pool.allocator||now<pool.retryAt)return;
+    // Failure is a missed opportunity only. The existing setup and length
+    // checks still run, with the normal allocator if there is no reservation.
+    try{pool.reserve(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))+indexed,now);}
+    catch(...){}
+}
+int primeDrawPool(const std::filesystem::path& root) noexcept {
+    try{
+        // SPL's managed runtime can exhaust nearby space before UI startup.
+        // A system winmm.dll, or leftover config on its own, is not SPL.
+        if(!GetModuleHandleW((root/L"winmm.dll").c_str()))return 0;
+        std::error_code ec;
+        if(!std::filesystem::is_regular_file(root/L"nativePC/plugins/CSharp/Loader/SharpPluginLoader.runtimeconfig.json",ec))return 0;
+        auto now=GetTickCount64();
+        auto& pool=drawPool();
+        pool.startupUntil=now+15000;
+        pollDrawPool(now);
+        return pool.status();
+    }catch(...){return 0;}
+}
 SetupResult prepare(){
     if(installed)return {SetupStage::Ready};
     using C=std::chrono::steady_clock;
@@ -183,13 +213,13 @@ SetupResult prepare(){
         return e.type==M::Error::BAD_INLINE_HOOK?100+int(e.inline_hook_error.type):1;
     };
     auto draw=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))+indexed;
-    static DrawPool pool;
+    auto& pool=drawPool();
     if(waitingForDlss(draw)){
         pool.reserve(draw,GetTickCount64());
         result.nearPool=pool.allocator?1:-1;
         return bad(SetupStage::WaitDlss);
     }
-    result.nearPool=pool.allocator?1:0;
+    result.nearPool=pool.status();
     if(!validBytes(draw+0x63,beforeBytes,sizeof(beforeBytes)))return bad(SetupStage::CheckStart);
     if(!validBytes(draw+0xc6,savedRegs,sizeof(savedRegs)))return bad(SetupStage::CheckBody);
     if(!validBytes(draw+0xd0,endBytes,sizeof(endBytes)))return bad(SetupStage::CheckEnd);

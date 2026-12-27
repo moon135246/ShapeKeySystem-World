@@ -97,19 +97,27 @@
         log(next.preview()?"scene save-preview":next.actor?"scene local":"scene idle");
     }
     int reportedUi=-1;
+    UINT reportedKey{};
     void step(){
         const int mode=panel.uiMode.load();
+        const auto key=panel.standaloneKey.load();
         if(mode&&mode!=reportedUi){
             log(mode==101?"UI World Plugin Hub ABI 1 registered world.shapekeys":
-                mode==102?"UI standalone PgDn (Hub not available)":
+                mode==102?"UI standalone (Hub not available)":
                 mode==103?"UI Hub page creation failed; retiring native entry":
-                mode==104?"UI retired Hub entry; standalone PgDn restored":
-                mode==105?"UI Hub viewport class unavailable; standalone PgDn":
+                mode==104?"UI retired Hub entry; standalone restored":
+                mode==105?"UI Hub viewport class unavailable; standalone":
                 "UI Hub result="+std::to_string(mode)+" (1/5 retry, 2/3/6 fallback, 200+ unregister retry)");
+            reportedKey=0;
             reportedUi=mode;
+        }
+        if(mode!=101&&key&&key!=reportedKey){
+            log("UI standalone "+labels::utf(platform::keyLabel(key))+(key==VK_NEXT?"":" (OptiScaler)"));
+            reportedKey=key;
         }
         uint64_t now=GetTickCount64();
         if(!device(now)){
+            if(!renderer.last.ok())instance::pollDrawPool(now);
             for(auto& s:parts)s.ready=false;
             mirror::invalidate();publish();status(L"渲染重连");diagnostics({},now,L"渲染重连");Sleep(80);return;
         }
@@ -132,7 +140,10 @@
     }
 #include "同场角色.inc"
     void run(){
-        while(!FindWindowW(nullptr,L"MONSTER HUNTER: WORLD(421810)"))Sleep(400);
+        while(!FindWindowW(nullptr,L"MONSTER HUNTER: WORLD(421810)")){
+            instance::pollDrawPool(GetTickCount64());
+            Sleep(400);
+        }
         for(;;){
             auto now=Clock::now();
             try{CombineSweep sweep;step();}

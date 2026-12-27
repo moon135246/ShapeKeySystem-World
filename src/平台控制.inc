@@ -48,10 +48,28 @@ void cleanupPanel(){
 }
 struct PanelWorker {
     HWND popup{};
-    bool shortcut{};
-    void key(bool enable){
-        if(enable&&!shortcut)shortcut=RegisterHotKey(nullptr,platform::popupKeyId,MOD_NOREPEAT,platform::popupKey)!=FALSE;
-        if(!enable&&shortcut){UnregisterHotKey(nullptr,platform::popupKeyId);shortcut=false;}
+    UINT shortcut{};
+    platform::Shortcuts choices;
+    uint64_t nextCheck{};
+    void key(bool enable,uint64_t now=0){
+        if(enable&&now>=nextCheck&&(!popup||!IsWindowVisible(popup))){
+            nextCheck=now+2000;
+            try{
+                const auto root=data->file.parent_path().parent_path().parent_path().parent_path();
+                choices=platform::standaloneShortcuts(root,platform::optiActive(root));
+            }catch(...){ /* A failed probe must not disable the panel. */ }
+        }
+        if(shortcut&&(!enable||!choices.contains(shortcut))){
+            if(!UnregisterHotKey(nullptr,platform::popupKeyId))return;
+            shortcut=0;
+        }
+        if(enable&&!shortcut){
+            shortcut=choices.bind([](UINT key){
+                return RegisterHotKey(nullptr,platform::popupKeyId,MOD_NOREPEAT|platform::modifiers(key),key)!=FALSE;
+            });
+            if(shortcut&&data->standaloneKey.exchange(shortcut)!=shortcut&&popup)
+                caption(ClosePanel,std::wstring(platform::keyLabel(shortcut))+L"   收起"_ui);
+        }
     }
     void tick(uint64_t now){
         skin::appearance.process();saves.process();
@@ -66,7 +84,9 @@ struct PanelWorker {
             registration.poll(now,api,createHubPage,data,api?WphFindLanguageApiV1():nullptr);
             data->uiMode=registration.status;
         }
-        key(registration.allowShortcut()&&inGame());
+        const bool standalone=registration.allowShortcut();
+        key(standalone&&inGame(),now);
+        if(!standalone)data->standaloneKey=0;
     }
     void open(){
         if(!registration.allowShortcut()||!inGame())return;
@@ -109,7 +129,7 @@ void panelLoop(){
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){
         if(!msg.hwnd&&msg.message==WM_TIMER&&msg.wParam==timer){worker.tick(GetTickCount64());continue;}
-        if(worker.shortcut&&platform::popupKeyMessage(msg)){worker.open();continue;}
+        if(platform::popupKeyMessage(msg,worker.shortcut)){worker.open();continue;}
         if(worker.popup&&IsWindowVisible(worker.popup)){
             if(msg.message==WM_KEYDOWN&&msg.wParam==VK_ESCAPE){hide();continue;}
             if(IsDialogMessageW(worker.popup,&msg))continue;

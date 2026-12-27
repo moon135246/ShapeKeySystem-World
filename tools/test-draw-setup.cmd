@@ -12,7 +12,7 @@ if not defined VSROOT (echo MSVC x64 not found. & exit /b 1)
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 pushd "%OUT%" || exit /b 1
 cl /nologo /utf-8 /std:c++latest /MT /EHsc /O2 /DUNICODE /D_UNICODE /I"%ROOT%\tools\draw_fixture" /I"%ROOT%\src" "%ROOT%\tools\test_draw_setup.cpp" /Fe:"%OUT%\setup.exe" /link d3d12.lib dxgi.lib user32.lib normaliz.lib || exit /b 1
-for %%T in (plain four dlss4 mhwss already starting mismatch unload edge timeout pressure retry unavailable changed) do (
+for %%T in (plain four dlss4 mhwss already starting mismatch unload edge timeout pressure retry unavailable changed spl12 spl11 spl-retry spl-busy spl-dlss spl-mismatch spl11-changed) do (
     "%OUT%\setup.exe" %%T || exit /b 1
 )
 popd

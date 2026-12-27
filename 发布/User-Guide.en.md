@@ -13,6 +13,8 @@
 3. Install and equip an outfit or face mod with MHWKEYS v1 or v2. Follow the mod author's instructions for required pieces. The built-in profiles can follow expressions automatically without a configuration file.
 4. **Standalone** users can press **PgDn** (Page Down) with the game in focus to open or close the panel. **World Plugin Hub** users can open the Hub and select **Shape Key System**. In Chinese, look for 形态键系统 or the compact label 形态. The default Hub shortcuts are usually **Home / F9**. Hub 0.3.1 used **F10**. Your Hub settings take precedence. Once connected, the plugin stops listening for PgDn and F8.
 
+**Using OptiScaler** If OptiScaler is loaded and uses PgDn, the standalone panel tries **Ctrl+F11**, **Ctrl+F6**, **Ctrl+F5**, then **Ctrl+F3**. The title bar and log show the active shortcut. If you disabled the OptiScaler menu or freed up PgDn, keep using PgDn. Hub controls stay the same.
+
 > **Upgrading** Close the game and merge the new files into the existing installation. Keep your settings, presets, and appearance mods. MHWKEYS v1 models still work. Dynamic normals require a v2 model with target normals supplied by the author. If you used F8 in an early standalone version, switch to PgDn. The Hub entry stays the same.
 
 ### Using an upscaler
@@ -25,7 +27,7 @@ Check which renderer your upscaler requires. The plugin package does not include
 
 ## Interface language
 
-**Standalone** Press **PgDn** and click the globe labeled **English** in the title bar. Click **中文** to switch back. The button shows the language you can switch to. The main panel, tool tabs, and face mirror change together. The plugin saves your standalone preference in `ui.ini`.
+**Standalone** Open the panel and click the globe labeled **English** in the title bar. Click **中文** to switch back. The button shows the language you can switch to. The main panel, tool tabs, and face mirror change together. The plugin saves your standalone preference in `ui.ini`.
 
 **World Plugin Hub** If your Hub supports language sync, use its language switch. The plugin hides its own button and appears in the directory as **Shape Key System** or **形态键系统**. Older Hub versions and sessions where language sync fails keep the plugin's button visible. Changing the Hub language leaves your standalone preference intact.
 
@@ -254,7 +256,7 @@ All paths in this table are relative to `nativePC/plugins/WorldShapeKeys/`. Ther
 
 **The panel keeps showing Retry or 0/0.** Check the installed build and look for `DX11 game swap` or `DX12 game queue` in the log to identify the active renderer. For `unsupported vertex heap` on older versions, update to 1.1.4. The plugin reads the actual vertex buffer type. You can leave the GPU settings and exported model unchanged. If retries continue, note the part and reason shown in the panel, save the current `runtime.log`, and say whether this happened at save selection, while trying on gear, or after entering a base.
 
-**The panel will not open.** Look for `World ShapeKeySystem 1.1.4` in the log. If there is no log, check the loader, DLL location, and folder permissions. If you see `registered world.shapekeys`, open the panel through the Hub. If you see `UI standalone PgDn`, press **PgDn**.
+**The panel will not open.** Look for `World ShapeKeySystem 1.1.4` in the log. If there is no log, check the loader, DLL location, and folder permissions. If you see `registered world.shapekeys`, open the panel through the Hub. For standalone use, check the latest `UI standalone` entry with a shortcut, such as `UI standalone Ctrl+F11 (OptiScaler)`.
 
 **The panel opens but the face does not move.** Check the renderer, equipped mod, driver mode, and manual overrides in that order. Then open [Diagnostics](#other-hunters-and-npcs).
 

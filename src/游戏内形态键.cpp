@@ -9,6 +9,7 @@
 #include "DX11顶点.hpp"
 #include "实例缓冲.hpp"
 #include "面板方案.hpp"
+#include "独立快捷键.hpp"
 #include "组合接口.hpp"
 #include "组合编辑.hpp"
 #include "表情镜同步.hpp"
@@ -131,8 +132,10 @@ DWORD WINAPI worker(void*){
     try{
         wchar_t exe[32768]{};GetModuleFileNameW(nullptr,exe,32768);root=fs::path(exe).parent_path();
         if(_wcsicmp(fs::path(exe).filename().c_str(),L"MonsterHunterWorld.exe"))return 0;
+        const int earlyPool=instance::primeDrawPool(root);
         auto dir=root/L"nativePC/plugins/WorldShapeKeys";logPath=dir/L"runtime.log";settings=dir/L"control.txt";
         std::ofstream(logPath,std::ios::trunc)<<"World ShapeKeySystem " SKS_VERSION "\n";
+        if(earlyPool)log("SPL startup near_pool="+std::to_string(earlyPool));
         panel.file=dir/L"profiles.txt";
         try{panel.profile=std::make_shared<Profile>(readProfile(panel.file));}
         catch(const std::exception& ex){panel.loadFailed=true;log(ex.what());}

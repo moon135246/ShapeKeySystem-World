@@ -90,6 +90,9 @@ void run(){
     clickButton(Advanced);select(GainBox,3);
     check(!filtered.empty(),"keys");
     snapshot(L"standalone-zh.png");
+    state.standaloneKey=VK_F11;
+    caption(ClosePanel,std::wstring(platform::keyLabel(state.standaloneKey))+L"   收起"_ui);
+    snapshot(L"standalone-opti-zh.png");
     caption(Search,L"Direwolf");check(filtered.size()==9,"bilingual gear search");
     caption(Search,L"eye");select(Category,2);fillKeys();
     check(key()!=nullptr,"eye filter");
@@ -98,6 +101,10 @@ void run(){
     check(lang::english()&&label(h(Language))==L"中文"&&label(h(TabSculpt))==L"Sculpt","switch");
     check(key()&&key()->name==name&&sel(Category)==2&&label(h(Search))==L"eye"&&sel(GainBox)==3&&revision==state.revision,"state");
     check(itemText(h(Source),CB_GETLBTEXTLEN,CB_GETLBTEXT,2)==L"Blink (L)","signals");
+    snapshot(L"standalone-opti-en.png");
+    check(label(h(ClosePanel)).find(L"Ctrl+F11")==0,"alternate binding after language change");
+    state.standaloneKey=VK_NEXT;
+    caption(ClosePanel,std::wstring(platform::keyLabel(state.standaloneKey))+L"   收起"_ui);
     snapshot(L"standalone-en.png");
     clickButton(PanelDark);
     snapshot(L"standalone-dark.png");

@@ -217,9 +217,11 @@ bool drawItem(const DRAWITEMSTRUCT& d){
             auto bottom=r;bottom.top=r.bottom-std::max(1,px(2));fill(dc,bottom,tone.brass);
         }
         if(id==ClosePanel){
-            auto badge=r;badge.left+=px(3);badge.right=badge.left+px(39);
+            const auto key=data->standaloneKey.load();
+            const bool alternate=key&&key!=platform::popupKey;
+            auto badge=r;badge.left+=px(3);badge.right=badge.left+px(alternate?62:39);
             badge.top+=px(4);badge.bottom-=px(4);border(dc,badge,tone.edge);
-            type(dc,badge,platform::popupKeyName,keyFont,tone.ink,DT_CENTER);
+            type(dc,badge,platform::keyLabel(key),alternate?smallFont:keyFont,tone.ink,DT_CENTER);
             range.left=badge.right+px(4);title=L"收起"_ui;
         }else if(id==MirrorButton){
             glyph(dc,Glyph::Detect,r.left+px(10),(r.top+r.bottom-px(15))/2,px(15),flag?buttonInk:tone.brass);

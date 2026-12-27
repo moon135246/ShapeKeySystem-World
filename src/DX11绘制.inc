@@ -145,21 +145,35 @@ SetupResult prepare11(){
         0x33,0xc0,0x48,0x89,0x83,0x40,0x18,0,0};
     static constexpr unsigned char boundary[]={0x33,0xdb,0x39,0x9f,0xa0,0x14,0,0,0x76,0x37};
     auto* base=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
-    auto* a=base+0x25990fc;auto* b=base+0x2599197;auto* f=base+0x23aa309;
-    if(!validBytes(a,direct,sizeof direct))return {SetupStage::CheckStart,11};
-    if(!validBytes(b,combined,sizeof combined))return {SetupStage::CheckBody,11};
-    if(!validBytes(f,boundary,sizeof boundary))return {SetupStage::CheckEnd,11};
+    auto* a=base+0x25990fc;auto* b=base+0x2599197;auto* f=base+frame11;
+    auto& pool=drawPool();
+    auto result=[&](SetupStage stage,int detail=0){
+        SetupResult r{stage,detail};r.nearPool=pool.status();return r;
+    };
+    auto inspect=[&](){
+        if(!validBytes(a,direct,sizeof direct))return SetupStage::CheckStart;
+        if(!validBytes(b,combined,sizeof combined))return SetupStage::CheckBody;
+        if(!validBytes(f,boundary,sizeof boundary))return SetupStage::CheckEnd;
+        return SetupStage::Ready;
+    };
+    if(auto stage=inspect();stage!=SetupStage::Ready)return result(stage,11);
     auto hooks=std::make_unique<std::array<M,5>>();
+    auto allocator=pool.allocator?pool.allocator:safetyhook::Allocator::global();
     struct Site {unsigned char* at;void (*fn)(safetyhook::Context&);size_t size;};
     const Site sites[]={{a+21,after11,8},{b+10,after11,9},{f,boundary11,8},
                         {a,before11,8},{b,combined11,7}};
     for(int i=0;i<5;i++){
-        auto h=M::create(sites[i].at,sites[i].fn,M::StartDisabled);
-        if(!h)return {SetupStage::CreateBegin,i+1};
-        if(h->original_bytes().size()!=sites[i].size)return {SetupStage::CheckLength,i+1};
+        auto h=M::create(allocator,sites[i].at,sites[i].fn,M::StartDisabled);
+        if(!h)return result(SetupStage::CreateBegin,i+1);
+        if(h->original_bytes().size()!=sites[i].size)return result(SetupStage::CheckLength,i+1);
         (*hooks)[i]=std::move(*h);
     }
-    for(int i=0;i<5;i++)if(!(*hooks)[i].enable())return {SetupStage::EnableBegin,i+1};
+    // WorldDiff waits for both sides of the direct draw. Check the whole
+    // sequence, including the intervening arguments, before enabling either.
+    if(auto stage=inspect();stage!=SetupStage::Ready)return result(stage,11);
+    for(int i=0;i<5;i++)if(!validBytes(sites[i].at,(*hooks)[i].original_bytes().data(),sites[i].size))
+        return result(SetupStage::CheckBody,i+1);
+    for(int i=0;i<5;i++)if(!(*hooks)[i].enable())return result(SetupStage::EnableBegin,i+1);
     hooks.release();installed11=true;
-    return {SetupStage::Ready};
+    return result(SetupStage::Ready);
 }

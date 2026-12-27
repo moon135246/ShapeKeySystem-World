@@ -478,6 +478,7 @@ struct PanelData {
     std::mutex lock;
     std::atomic<bool> wantNetwork{};
     std::atomic<int> uiMode{0}; // Published by the panel worker, consumed by the runtime log.
+    std::atomic<UINT> standaloneKey{};
     std::shared_ptr<const OnlineStatus> network;
     std::shared_ptr<const Outfit> outfit=std::make_shared<Outfit>();
     std::shared_ptr<const Profile> profile=std::make_shared<Profile>();

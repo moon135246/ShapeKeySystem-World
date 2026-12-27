@@ -9,6 +9,8 @@
 #include <chrono>
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
+static bool splExpected=false,expect11=false;
 static bool space=true,changeDuringCreate=false;
 static unsigned reservations=0;
 static std::vector<unsigned char> image(0x259d740+256,0xcc);
@@ -42,12 +44,74 @@ int main(int argc,char**argv)try{
     using sks::check;
     check(argc==2,"test name required");
     const std::string test=argv[1];
+    expect11=test=="spl11"||test=="spl11-changed";
+    if(expect11){
+        constexpr unsigned char direct[]={0x48,0x8b,0x4f,8,0x44,0x8b,0x4b,0x48,0x44,0x8b,0x43,0x44,
+            0x8b,0x53,0x40,0x48,0x8b,1,0xff,0x50,0x60,0x48,0x8b,0x4b,0x28,0x48,0x8b,0x51,0x28};
+        constexpr unsigned char combined[]={0x48,0x8b,1,0x45,0x8b,0x49,0x48,0xff,0x50,0x60,
+            0x33,0xc0,0x48,0x89,0x83,0x40,0x18,0,0};
+        constexpr unsigned char boundary[]={0x33,0xdb,0x39,0x9f,0xa0,0x14,0,0,0x76,0x37};
+        memcpy(image.data()+0x25990fc,direct,sizeof direct);
+        memcpy(image.data()+0x2599197,combined,sizeof combined);
+        memcpy(image.data()+0x23aa309,boundary,sizeof boundary);
+    }
     memcpy(target,entryBytes,sizeof(entryBytes));
     memcpy(target+0x63,beforeBytes,sizeof(beforeBytes));
     memcpy(target+0xc6,savedRegs,sizeof(savedRegs));
     memcpy(target+0xd0,endBytes,sizeof(endBytes));
     const auto pristine=image;
     modules={L"WorldMakeover.dll",L"WorldDiff.dll",L"WorldPluginHub.dll",L"nvngx_dlss.dll",L"MHWI-HelmFace.dll"};
+    if(test.starts_with("spl")){
+        namespace fs=std::filesystem;
+        const auto root=fs::current_path()/L"fake-spl";
+        const auto config=root/L"nativePC/plugins/CSharp/Loader/SharpPluginLoader.runtimeconfig.json";
+        fs::create_directories(config.parent_path());
+        std::ofstream(config)<<"{}";
+        modules.push_back(L"winmm.dll");
+        check(primeDrawPool(root)==0&&!reservations,"system winmm is not SPL");
+        fs::remove(config);
+        modules.push_back((root/L"winmm.dll").wstring());
+        check(primeDrawPool(root)==0&&!reservations,"unrelated local proxy");
+        std::ofstream(config)<<"{}";
+        splExpected=true;
+        space=test!="spl-retry"&&test!="spl-busy";
+        if(test=="spl-dlss")modules.push_back(L"mhw_dlss.dll");
+        check(primeDrawPool(root)==(space?1:-1)&&reservations==1,"startup pool");
+        check(!created&&!enabled&&pristine==image,"startup must not change drawing");
+        if(test=="spl-retry"){
+            space=true;pollDrawPool(tick+249);check(reservations==1,"retry throttle");
+            tick+=250;pollDrawPool(tick);check(reservations==2&&drawPool().allocator,"early recovery");
+        }
+        space=false;
+        if(test=="spl-dlss"){
+            check(prepare().stage==SetupStage::WaitDlss&&!created&&!enabled&&reservations==1,"respect DLSS wait");
+            tick+=dlssWaitMs;
+        }
+        if(test=="spl-busy"){
+            auto r=prepare();
+            check(r.stage==SetupStage::CheckLength&&r.detail==1414&&!enabled,"reject long setup");
+            tick+=16000;pollDrawPool(tick);
+            space=true;pollDrawPool(tick+1999);check(reservations==2,"slow retry");
+            tick+=2000;pollDrawPool(tick);space=false;
+        }
+        if(test=="spl-mismatch"){
+            target[0x63]^=1;
+            check(prepare().stage==SetupStage::CheckStart&&!created&&!enabled,"signature mismatch");
+            target[0x63]^=1;
+        }
+        if(test=="spl11-changed"){
+            changeDuringCreate=true;
+            auto failed=prepare11();
+            check(failed.stage==SetupStage::CheckStart&&failed.nearPool==1&&created==5&&!enabled,"DX11 arguments changed");
+            changeDuringCreate=false;
+            image[0x25990fc+8]^=1;
+        }
+        auto result=expect11?prepare11():prepare();
+        check(result.ok()&&result.nearPool==1&&enabled==(expect11?5:2)&&pristine==image,"reserved setup");
+        fs::remove(config);
+        std::cout<<"PASS "<<test<<" reservations="<<reservations<<" enabled="<<enabled<<"\n";
+        return 0;
+    }
     if(test=="plain")modules.clear();
     if(test=="mhwss")modules.emplace_back(L"MHWSS.dll");
     if(test=="dlss4")modules.insert(modules.end(),{L"MHW-DLSS4.dll",L"d3d12.dll",L"OptiScaler.dll"});

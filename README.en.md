@@ -10,7 +10,7 @@ Give your modded character the same blinks, mouth movements, and gaze as your hu
 
 **DX11 and DX12** One package supports both. The plugin follows the game's renderer setting. Restart the game after changing the DirectX 12 option. Keep your existing models and presets. [Test coverage and log entries (Chinese)](docs/VALIDATION.md#114--dx11)
 
-**Switch to English** Press **PgDn** and click **English** next to the globe in the title bar. If World Plugin Hub manages the language, use the Hub switch. The panel and mirror follow the Hub, and the plugin remembers your standalone preference separately. Older Hub versions keep the button on the plugin page.
+**Switch to English** Open the panel and click **English** next to the globe in the title bar. If World Plugin Hub manages the language, use the Hub switch. The panel and mirror follow the Hub, and the plugin remembers your standalone preference separately. Older Hub versions keep the button on the plugin page.
 
 **MHW DLSS compatibility** Version 1.1.4 fixes repeated `1414` errors that could delay shape keys for actors in the same scene after the upscaler started. With MHW DLSS 0.40.0, the initial wait can still take about two minutes. [Test coverage (Chinese)](docs/VALIDATION.md)
 
@@ -53,7 +53,7 @@ Use **Sculpt** to choose an actor, search by original name, Chinese translation,
 
 | Setup | Open or close the panel |
 | --- | --- |
-| Standalone | Press **PgDn** (Page Down) with the game in focus. |
+| Standalone | Press **PgDn** (Page Down) with the game in focus. Development builds try **Ctrl+F11** first if OptiScaler uses PgDn. Check the `UI standalone` entry in `runtime.log` for the active shortcut. |
 | [World Plugin Hub](https://github.com/moon135246/WorldPluginHub) | Press **Home** or **F9**, then select **Shape Key System**. If you changed the Hub shortcut, use your assigned key. |
 
 The Hub is optional. When connected, it handles the shortcut and the plugin stops listening for PgDn and F8. Choose the versioned plugin ZIP for installation. GitHub's **Source code** downloads are for building the plugin.
