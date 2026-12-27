@@ -4,7 +4,9 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.1.4**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.4/ShapeKeySystem-World-v1.1.4.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.2.0**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.2.0/ShapeKeySystem-World-v1.2.0.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+
+**1.2.0 更新**　修复多名 NPC 同场时反复换装后，本机形态键可能变成 0/0 的问题。改善与 SharpPluginLoader、OptiScaler 共用时的兼容性。表情镜可以预览更多复杂装备。需要收起面板后继续看表情时，请使用无边框模式。
 
 **DX11 / DX12**　同一个安装包支持两种渲染模式。插件跟随游戏设置，切换 DirectX 12 选项后请重启游戏。已有外观和预设可继续使用。[验证范围和日志说明](docs/VALIDATION.md#114--dx11)
 
@@ -16,7 +18,7 @@
 
 **导出初值可调**　保留外观作者设置的初值。即使差分管理器已将某个键设为 1，也能在「表情」页把它调到 0 或小数。再次在差分管理器更改目标值即可接手。
 
-**顶点缓冲兼容**　如果旧版在带形态键的外观上反复显示「部位重试」，日志中出现 `unsupported vertex heap`，请更新至 1.1.4。无需为显卡单独配置外观。[测试与适用范围](docs/VALIDATION.md)
+**顶点缓冲兼容**　如果旧版在带形态键的外观上反复显示「部位重试」，日志中出现 `unsupported vertex heap`，请更新至 1.2.0。无需为显卡单独配置外观。[测试与适用范围](docs/VALIDATION.md)
 
 **独立脸模**　克莱尔、隆等使用专用脸的猎人外观也能在脸部 MOD3 上使用形态键。面板区分脸部与头部，左右眼分别校准眨眼。[模型要求](#独立脸模)
 
@@ -32,7 +34,7 @@
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader。支持 DX11 和 DX12。
 
-> **需要配套的外观 MOD。** 1.1.4 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
+> **需要配套的外观 MOD。** 1.2.0 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
 
 <p align="center">
   <img src="docs/images/panel.png" width="69%" alt="形态键面板中选中眼部和左眼闭合键">
@@ -46,12 +48,12 @@
 ### 1. 安装和打开
 
 1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置。形态键插件无需单独设置渲染模式。
-2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.1.4.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
+2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.2.0.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 
 | 安装情况 | 打开面板 |
 | --- | --- |
-| 单独使用本插件 | 在游戏前台按 **PgDn（Page Down）** 打开或收起。开发版检测到 OptiScaler 占用 PgDn 时优先使用 **Ctrl+F11**，实际按键见 `runtime.log` 里的 `UI standalone` 记录 |
+| 单独使用本插件 | 在游戏前台按 **PgDn（Page Down）** 打开或收起。检测到 OptiScaler 占用 PgDn 时优先使用 **Ctrl+F11**，实际按键见 `runtime.log` 里的 `UI standalone` 记录 |
 | 已接入 [World Plugin Hub](https://github.com/moon135246/WorldPluginHub) | 按 **Home** 或 **F9**，选择「形态键系统」。改过快捷键时以平台设置为准 |
 
 Hub 为可选项。接入后只由平台管理开关，形态键插件不会额外监听 PgDn 或 F8。GitHub 自动生成的 **Source code** 附件提供源码，安装游戏插件请选上面带版本号的 ZIP。
@@ -115,6 +117,8 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 专用脸的自动眨眼按左右眼各自的静止间距换算。文件放在原有脸部路径，例如 `nativePC/pl/f_face/face004/mod/f_face004.mod3`。普通猎人继续使用捏脸校正。原版没有形态键的脸仍由游戏蒙皮，插件可以读取其表情，驱动其他带键部位。表情镜只预览本机可读取的模型。替换脸的发型、接缝和骨骼蒙皮需要外观作者处理。详见[实测范围](docs/VALIDATION.md)。
 
 ## 更新日志
+
+**1.2.0 · 2026-12-27**　改善多人同场换装与独立顶点缓冲管理，修复部分复杂装备的表情镜预览，优化与 SharpPluginLoader 和 OptiScaler 同用时的启动及快捷键。
 
 **1.1.4 · 2026-12-26**　新增 DX11 支持和中英文界面，支持 Hub 统一切换语言，改善 MHW DLSS 启动兼容性并修复 1414 重试。
 

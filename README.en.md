@@ -4,21 +4,23 @@
 
 Give your modded character the same blinks, mouth movements, and gaze as your hunter. Shape Key System maps the game's facial movements to shape keys in a compatible model. You can also adjust a single key by hand and watch the result in a separate face mirror.
 
-**Version 1.1.4** · [Download the plugin](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.4/ShapeKeySystem-World-v1.1.4.zip) · [Release notes and checksum](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [User guide](发布/User-Guide.en.md)
+**Version 1.2.0** · [Download the plugin](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.2.0/ShapeKeySystem-World-v1.2.0.zip) · [Release notes and checksum](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [User guide](发布/User-Guide.en.md)
 
 [Install and open](#1-install-and-open-the-plugin) · [Try a blink](#2-try-a-blink) · [FAQ](#4-frequently-asked-questions) · [Mod authors](#for-mod-authors) · [Release history](#release-history)
+
+**New in 1.2.0** Fixed a case where repeated outfit changes around several NPCs left your hunter with 0/0 shape keys. Improved compatibility with SharpPluginLoader and OptiScaler. The face mirror now handles more complex gear. Use borderless mode to keep it visible when the panel is closed.
 
 **DX11 and DX12** One package supports both. The plugin follows the game's renderer setting. Restart the game after changing the DirectX 12 option. Keep your existing models and presets. [Test coverage and log entries (Chinese)](docs/VALIDATION.md#114--dx11)
 
 **Switch to English** Open the panel and click **English** next to the globe in the title bar. If World Plugin Hub manages the language, use the Hub switch. The panel and mirror follow the Hub, and the plugin remembers your standalone preference separately. Older Hub versions keep the button on the plugin page.
 
-**MHW DLSS compatibility** Version 1.1.4 fixes repeated `1414` errors that could delay shape keys for actors in the same scene after the upscaler started. With MHW DLSS 0.40.0, the initial wait can still take about two minutes. [Test coverage (Chinese)](docs/VALIDATION.md)
+**MHW DLSS compatibility** Version 1.1.4 fixed repeated `1414` errors that could delay shape keys for actors in the same scene after the upscaler started. With MHW DLSS 0.40.0, the initial wait can still take about two minutes. [Test coverage (Chinese)](docs/VALIDATION.md)
 
 **Mesh flicker** Version 1.1.3 fixed a case where meshes flickered or a face briefly turned black while World Makeover updated an expression. Existing models work without re-exporting. [In-game tests and offline comparisons (Chinese)](docs/VALIDATION.md)
 
 **Editable starting weights** The plugin respects the model author's starting values. Even if Armor Variant Manager sets a key to 1, you can move it to 0 or a fractional value on the **Expression** tab. Set a new value in Armor Variant Manager to give it control again.
 
-**Vertex buffer compatibility** If an older version keeps showing **Retry** for a piece of gear and the log says `unsupported vertex heap`, update to 1.1.4. You can use the same mod across GPUs. [Tested configurations (Chinese)](docs/VALIDATION.md)
+**Vertex buffer compatibility** If an older version keeps showing **Retry** for a piece of gear and the log says `unsupported vertex heap`, update to 1.2.0. You can use the same mod across GPUs. [Tested configurations (Chinese)](docs/VALIDATION.md)
 
 **Separate face models** Outfits with their own faces, such as Claire or Ryu, can carry shape keys in the face MOD3. The panel lists **Face** and **Head** separately. The plugin calibrates each eye independently. [Model requirements](#separate-face-models)
 
@@ -34,7 +36,7 @@ Use **Sculpt** to choose an actor, search by original name, Chinese translation,
 
 **Requirements** Windows x64, the Steam edition of Monster Hunter: World / Iceborne 15.23.00 (build 421810), and Stracker's Loader with its prerequisites.
 
-> **You need a compatible appearance mod.** Version 1.1.4 reads MHWKEYS v1 models. For normals that change with expressions, the author needs to supply a [MHWKEYS v2 model with dynamic normals (Chinese)](docs/MHWKEYS.md). Both the game and the mirror use that data. Appearance mods, the Blender add-on, the face capture bridge, and sample recordings are separate downloads.
+> **You need a compatible appearance mod.** Version 1.2.0 reads MHWKEYS v1 models. For normals that change with expressions, the author needs to supply a [MHWKEYS v2 model with dynamic normals (Chinese)](docs/MHWKEYS.md). Both the game and the mirror use that data. Appearance mods, the Blender add-on, the face capture bridge, and sample recordings are separate downloads.
 
 <p align="center">
   <img src="docs/images/panel-en.png" width="62%" alt="English Expression tab in the Hub with eyeBlinkLeft selected">
@@ -48,12 +50,12 @@ Use **Sculpt** to choose an actor, search by original name, Chinese translation,
 ### 1. Install and open the plugin
 
 1. Install Stracker's Loader and its prerequisites for your game version. The plugin detects the renderer automatically.
-2. Close the game. Extract **ShapeKeySystem-World-v1.1.4.zip** and merge its `nativePC` folder into the folder containing `MonsterHunterWorld.exe`. Check that you now have `nativePC/plugins/WorldShapeKeys.dll`.
+2. Close the game. Extract **ShapeKeySystem-World-v1.2.0.zip** and merge its `nativePC` folder into the folder containing `MonsterHunterWorld.exe`. Check that you now have `nativePC/plugins/WorldShapeKeys.dll`.
 3. Follow the appearance mod author's instructions and equip the required pieces. Watch the face in the save selection preview or after entering a base. With a built-in profile, automatic expressions usually work without opening the panel or saving anything.
 
 | Setup | Open or close the panel |
 | --- | --- |
-| Standalone | Press **PgDn** (Page Down) with the game in focus. Development builds try **Ctrl+F11** first if OptiScaler uses PgDn. Check the `UI standalone` entry in `runtime.log` for the active shortcut. |
+| Standalone | Press **PgDn** (Page Down) with the game in focus. The panel tries **Ctrl+F11** first if OptiScaler uses PgDn. Check the `UI standalone` entry in `runtime.log` for the active shortcut. |
 | [World Plugin Hub](https://github.com/moon135246/WorldPluginHub) | Press **Home** or **F9**, then select **Shape Key System**. If you changed the Hub shortcut, use your assigned key. |
 
 The Hub is optional. When connected, it handles the shortcut and the plugin stops listening for PgDn and F8. Choose the versioned plugin ZIP for installation. GitHub's **Source code** downloads are for building the plugin.
@@ -122,6 +124,7 @@ The game continues to skin stock faces without shape keys. The plugin can read t
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| **1.2.0** | 2026-12-27 | Improved outfit changes around NPCs, vertex memory use, and mirror previews for complex gear. Improved compatibility with SharpPluginLoader and OptiScaler. |
 | **1.1.4** | 2026-12-26 | Added DX11, Chinese and English interfaces, and Hub language sync. Improved MHW DLSS startup compatibility and fixed repeated `1414` errors. |
 | **1.1.3** | 2026-12-24 | Fixed mesh flicker and brief black faces during World Makeover expression updates. |
 | **1.1.2** | 2026-12-24 | Fixed weights snapping back when switching between the panel and Armor Variant Manager, and flicker when pieces without shape keys refreshed. |
