@@ -1,7 +1,7 @@
 #include "人物投影.inc"
 // Private projection. Geometry stays in the player's space, with the origin a metre above the root.
 // RenderSubScene shaders use positive camera distance and row-major matrices as in MT Framework.
-void subsceneFrame(const Uniforms& state,const Frame& frame){
+void subsceneFrame(Uniforms& state,const Frame& frame){
     using namespace DirectX;
     auto& kit=scene;
     kit.submitted=kit.translucent=0;
@@ -49,6 +49,7 @@ void subsceneFrame(const Uniforms& state,const Frame& frame){
         memcpy(cb.controls,sample.data.controls,sizeof cb.controls);
         std::array<Lamp,256> drawLights{};
         Bind shadows[4]{};
+        LightPlan plan;
         for(unsigned i=0;i<sample.data.count;i++){
             const Lamp& src=sample.params[i];
             if(!(src.channel()&modelData[38]))continue;
@@ -60,6 +61,7 @@ void subsceneFrame(const Uniforms& state,const Frame& frame){
                 float cutoff=src.position[3]+480.f;
                 if(d2>cutoff*cutoff)continue;
             }
+            plan.add(cb.count,src,frame.body.lens.position);
             auto& dst=drawLights[cb.count++];
             dst=src;dst.fields[0]&=0xffff;
             // The primary directional light can depend on a projected world mask.
@@ -75,9 +77,13 @@ void subsceneFrame(const Uniforms& state,const Frame& frame){
                 const float attenuation=std::clamp(3.14159265f*ambient/std::max(.001f,peak),.05f,1.f);
                 for(unsigned k=0;k<3;k++)dst.color[k]*=attenuation;
             }
-            if((src.fields[0]&0x01000000)&&kit.casting<4&&
-                shadowCamera(dst,kit.casting,frame.body.lens,shadows[kit.casting]))++kit.casting;
         }
+        plan.prioritize(unsigned(std::size(shadows)));
+        for(unsigned i=0;i<plan.count&&kit.casting<std::size(shadows);++i){
+            auto& lamp=drawLights[plan.candidates[i].index];
+            if(shadowCamera(lamp,kit.casting,frame.body.lens,shadows[kit.casting]))++kit.casting;
+        }
+        state.frame[3]=-1.f-plan.contrast(cb.sh);
         kit.lamps=cb.count;
         set(kit.time,sample.timing);set(kit.global,sample.global);
         kit.environment(ctx.Get(),cb.sh);
@@ -117,7 +123,7 @@ void subsceneDraw(Geometry& m){
     ctx->PSSetSamplers(0,16,ps);
     drawGeometry(m);
 }
-void subscenePass(const Uniforms& state,const Frame& frame){
+void subscenePass(Uniforms& state,const Frame& frame){
     subsceneFrame(state,frame);
     ctx->OMSetDepthStencilState(reverseZ.Get(),0);
     // Resolve our own background before a refracting pass. Never bind the
@@ -144,7 +150,7 @@ void subscenePass(const Uniforms& state,const Frame& frame){
     }
     if(std::any_of(layers.begin(),layers.end(),[](auto* m){return m->visible&&m->material.refracts();}))snapshot();
     ctx->OMSetRenderTargets(1,hiView.GetAddressOf(),depthRead.Get());
-    ctx->OMSetBlendState(transparent.Get(),nullptr,0xffffffff);
+    ctx->OMSetBlendState(lit?sceneLayers.Get():transparent.Get(),nullptr,0xffffffff);
     ctx->OMSetDepthStencilState(reverseRead.Get(),0);
     for(auto* m:layers)if(m->visible)subsceneDraw(*m);
     ctx->RSSetState(front.Get());ctx->IASetInputLayout(input.Get());

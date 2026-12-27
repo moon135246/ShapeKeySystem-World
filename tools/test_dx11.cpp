@@ -40,6 +40,7 @@ struct Device {
         return g.state==Stream::Ready;
     }
 };
+#include "test_mirror_light.inc"
 void exercise(Device& a,Device& other,D3D11_USAGE usage){
     Bytes bytes(1024);for(size_t i=0;i<bytes.size();i++)bytes[i]=uint8_t(7*i+5);
     auto vb=a.make(D3D11_BIND_VERTEX_BUFFER,usage,bytes);
@@ -126,6 +127,7 @@ int main(){
         Device warp,other,hardware;
         check(warp.open(D3D_DRIVER_TYPE_WARP)&&other.open(D3D_DRIVER_TYPE_WARP),"WARP unavailable");
         auto run=[&](Device& a){
+            mirrorResolve(a);
             for(auto mode:{D3D11_USAGE_DEFAULT,D3D11_USAGE_IMMUTABLE,D3D11_USAGE_DYNAMIC}){
                 exercise(a,other,mode);check(reserved==0,"stream lifetime");
             }

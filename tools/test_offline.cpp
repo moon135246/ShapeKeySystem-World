@@ -50,6 +50,37 @@ template<class F> void rejects(F fn, const char* expected) {
 
 #include "test_mirror_textures.inc"
 
+void mirrorLightTest(){
+    using namespace sks::mirror;
+    Lamp spot{};
+    spot.fields[0]=0x01000203;
+    const float cone[]={10.f,.7f,5.f};memcpy(spot.fields+1,cone,sizeof cone);
+    spot.position[1]=140;spot.position[2]=-100;spot.position[3]=300;
+    spot.direction[2]=1;
+    spot.color[0]=spot.color[1]=spot.color[2]=100;
+    float sh[7][4]{};
+    LightPlan plan;
+    check(plan.contrast(sh)==0,"dark room with no direct light");
+    auto away=spot;away.direction[2]=-1;
+    auto distant=spot;distant.position[2]=-500;
+    auto sun=spot;sun.fields[0]=0x01000201;
+    auto point=spot;point.fields[0]=0x01000202;
+    plan.add(0,away,{});plan.add(1,distant,{});plan.add(2,spot,{});plan.add(3,point,{});
+    check(plan.count==3&&plan.direct>0&&plan.contrast(sh)==1,"spot cone, range and shadow support");
+    plan.prioritize(4);
+    check(plan.candidates[0].index==0,"retain order when all lights fit");
+    plan.add(4,sun,{});plan.add(5,spot,{});plan.add(6,spot,{});
+    plan.prioritize(4);
+    const unsigned expected[]={4,2,5,6,0,1};
+    check(plan.count==std::size(expected),"unsupported light must not take a shadow tile");
+    for(unsigned i=0;i<plan.count;++i)check(plan.candidates[i].index==expected[i],"shadow tile priority");
+    for(auto& term:sh)term[3]=plan.direct/300.f;
+    check(std::abs(plan.contrast(sh)-.5f)<.001f,"intermediate spotlight contrast");
+    for(auto& term:sh)term[3]=plan.direct/100.f;
+    check(plan.contrast(sh)==0,"preserve soft fill");
+    std::cout<<"PASS mirror shadow priority, coverage and contrast\n";
+}
+
 // One triangle, one mask and two keys. No production asset is embedded.
 Bytes triangle(bool relative = true, std::string target = "左眼", float frame = 26.f, uint8_t mode = 0) {
     constexpr size_t table = 320, vb = 400;
@@ -923,7 +954,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);vertexPolicyTest();placeholderTest();
+        mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);mirrorLightTest();vertexPolicyTest();placeholderTest();
         sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);

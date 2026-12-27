@@ -2,7 +2,7 @@
 cbuffer Settings:register(b0) {
     float4 spin;   // cos yaw, sin yaw, cos pitch, sin pitch
     float4 lens;   // xy scale, 1/f, pivot y
-    float4 frame;  // offset xy, pivot z, material
+    float4 frame;  // offset xy, pivot z, material (HDR: -1 minus spotlight contrast)
     float4 info;   // width / height, view, pixel step, effect clock
 };
 Texture2D baseTex:register(t0);
@@ -207,7 +207,12 @@ float4 LuminousPS(Full v):SV_Target{
         float4 sample=baseTex.SampleLevel(linearSampler,clamp(uv,.5*pixel,1.-.5*pixel),0);
         float3 rgb=clamp(sample.rgb,0.,25.);
         float intensity=max(rgb.r,max(rgb.g,rgb.b));
-        radiance+=rgb*smoothstep(2.4,7.2,intensity)*saturate(sample.a*16.);
+        float soft=smoothstep(2.4,7.2,intensity)*saturate(sample.a*16.);
+        // Under strong spots scatter only energy above the knee. Preserve the
+        // colour ratio and let the first unit above the threshold enter gradually.
+        float excess=max(intensity-4.,0.);
+        float weight=excess*excess/((excess+1.)*max(intensity,1.));
+        radiance+=rgb*lerp(soft,weight*saturate(sample.a),saturate(-frame.w-1.));
     }
     return float4(radiance*(1./16.),1);
 }
@@ -219,19 +224,32 @@ float4 ScatterPS(Full v):SV_Target{
     c+=(baseTex.SampleLevel(linearSampler,v.uv-uv2,0).rgb+baseTex.SampleLevel(linearSampler,v.uv+uv2,0).rgb)*.070270;
     return float4(c,1.);
 }
+float3 studioDisplay(float3 hdr){
+    return .042+.943*pow(saturate(1.-exp(-hdr*float3(.344,.324,.347))),.900);
+}
+// The sampled lights drive the material shaders before the main camera's
+// display transform. Use one neutral response for all three channels, with
+// a gradual shoulder and no crop-dependent exposure or display-space tint.
+float3 sceneDisplay(float3 hdr){
+    float3 mapped=sqrt(saturate(1.-exp(-hdr*(.07+.0175*hdr))));
+    // Ease very bright reflections towards white without bleaching saturated
+    // emitters that have no energy in one or more channels.
+    float peak=max(hdr.r,max(hdr.g,hdr.b));
+    float floorChannel=min(hdr.r,min(hdr.g,hdr.b));
+    float white=.4*smoothstep(8.,21.,peak)*saturate(.5*floorChannel);
+    return .042+.943*lerp(mapped,1.,white);
+}
 float4 QuadPS(Full v):SV_Target{
     float4 source=baseTex.SampleLevel(linearSampler,v.uv,0);
     float3 color=source.rgb;
     if(frame.w<0){
-        // Fixed exposure and two soft knees for bright and chromatic emitters.
-        // Avoid deriving exposure from the crop: panning across a bright sleeve
-        // must not dim the rest of the model.
         float3 glare=normalTex.SampleLevel(linearSampler,v.uv,0).rgb;
+        float contrast=saturate(-frame.w-1.);
         float peak=max(glare.x,max(glare.y,glare.z));
         float chroma=peak-min(glare.x,min(glare.y,glare.z));
         float scatter=.12+.242*smoothstep(1.6,4.,peak)+.36*smoothstep(.235,1.18,chroma);
-        float3 hdr=clamp(color+scatter*glare,0.,40.);
-        float3 encoded=.042+.943*pow(saturate(1.-exp(-hdr*float3(.344,.324,.347))),.900);
+        float3 hdr=clamp(color+lerp(scatter,.28,contrast)*glare,0.,40.);
+        float3 encoded=studioDisplay(hdr);
         // Soft display-space toe and shoulder. Maintain cool shadows and retain
         // the chroma of thin coloured layers against bright neighbouring channels.
         float3 v=255.*encoded;
@@ -240,7 +258,9 @@ float4 QuadPS(Full v):SV_Target{
         float3 sat=smoothstep(.15,.62,max(hdr.x,max(hdr.y,hdr.z))-hdr)*(1.-smoothstep(.12,1.1,hdr));
         float3 balance=float3(14.,11.,1.)*mid+float3(0.,0.,6.)*shadow
             +float3(-3.,-2.,2.)*(1.-smoothstep(15.,64.,v))-float3(9.,7.65,.9)*sat;
-        return float4(saturate(encoded+balance*(saturate(source.a*16.)/255.)),1.);
+        float3 soft=saturate(encoded+balance*(saturate(source.a*16.)/255.));
+        // Both sky themes have zero coverage and use the studio curve.
+        return float4(lerp(soft,sceneDisplay(hdr),contrast*saturate(source.a)),1.);
     }
     // A low intensity highlight halo, restricted to bright model pixels.
     float2 pixel=info.z*float2(1./info.x,1.);

@@ -93,7 +93,7 @@ struct Renderer {
     unsigned liveCount{},gameClock{},liveFrame{};
     std::array<std::bitset<rowLimit>,slots> visible{};
     ComPtr<ID3D11RasterizerState> front,project;
-    ComPtr<ID3D11BlendState> transparent;
+    ComPtr<ID3D11BlendState> transparent,sceneLayers;
     ComPtr<ID3D11DepthStencilState> noWrite;
     unsigned drawn{},missing{},loaded{},textureBytes{},vertices{},triangles{},sharedGeometry{};
     uint64_t change{};
@@ -510,6 +510,10 @@ struct Renderer {
         blendTarget.SrcBlendAlpha=D3D11_BLEND_ONE;blendTarget.DestBlendAlpha=D3D11_BLEND_ZERO;
         blendTarget.BlendOpAlpha=D3D11_BLEND_OP_ADD;blendTarget.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
         dxcheck(device->CreateBlendState(&blend,&transparent),"layer blend");
+        // A transparent fragment must not erase coverage of an opaque surface
+        // behind it. The scene resolve uses coverage to separate model and sky.
+        blendTarget.DestBlendAlpha=D3D11_BLEND_INV_SRC_ALPHA;
+        dxcheck(device->CreateBlendState(&blend,&sceneLayers),"scene coverage");
         D3D11_DEPTH_STENCIL_DESC test{};test.DepthEnable=TRUE;test.DepthFunc=D3D11_COMPARISON_LESS_EQUAL;
         test.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;
         dxcheck(device->CreateDepthStencilState(&test,&noWrite),"layer depth");
@@ -711,6 +715,8 @@ struct Renderer {
                 ctx->PSSetShaderResources(0,1,&image);ctx->Draw(3,0);
                 ID3D11ShaderResourceView* nil=nullptr;ctx->PSSetShaderResources(0,1,&nil);
             };
+            // Both extraction and resolve must see the same light balance.
+            ctx->UpdateSubresource(constants.Get(),0,nullptr,&state,0,0);
             pass(luminous,hiImage.Get(),0);
             state.frame[0]=1.f/w;state.frame[1]=0;
             ctx->UpdateSubresource(constants.Get(),0,nullptr,&state,0,0);pass(scatter,glowImage[0].Get(),1);
