@@ -585,7 +585,7 @@ void moveCanvas(int,int);
 void hide(){if(embedded)return;if(activeTab!=TabFace)showTab(TabFace);bool focus=inGame();ShowWindow(wnd,SW_HIDE);if(diagnostic){diagnostic=false;advancedLayout(true);}if(focus&&IsWindow(game))SetForegroundWindow(game);}
 void toggle(){
     if(IsWindowVisible(wnd)){hide();return;}
-    {std::lock_guard guard(data->lock);++data->reloadRequest;}
+    {std::lock_guard guard(data->lock);++data->reviewRequest;}
     sampleState();reloadSlots();syncMode();showKey(true);refreshStatus();
     if(!shownOnce){
         RECT g=mirror::layout::client(game),p{};GetWindowRect(wnd,&p);

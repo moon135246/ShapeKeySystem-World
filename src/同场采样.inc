@@ -64,7 +64,7 @@
                     if(f.confirmed){
                         f.owner=a.face.pending;
                         if(changes!=a.face.changes||!a.lastChangeAt)a.lastChangeAt=now;
-                        a.sampleDue=now+125;
+                        a.sampleDue=now+FaceCadence::idleMs;
                     }
                     else {f.owner=a.face.rig;a.sampleDue=0;}
                 }else a.sampleDue=0;

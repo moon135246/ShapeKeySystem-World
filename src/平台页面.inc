@@ -48,7 +48,7 @@ void refreshHubVisibility(){
     {
         std::lock_guard guard(data->lock);
         data->wantNetwork=shown&&diagnostic;
-        if(shown)++data->reloadRequest;
+        if(shown)++data->reviewRequest;
         else data->network.reset();
     }
     if(!shown){network.reset();if(tools)tools->suspend();return;}

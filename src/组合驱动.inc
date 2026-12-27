@@ -73,6 +73,8 @@ static void bindCombos(Driver& d,uint64_t scan,uintptr_t anchor,uintptr_t token)
         node.actor.face=who.nonPlayer()?who.character.face:d.face.rig.face;
         node.seen=db.frame;
         d.animateCombo=node.dirty||node.active||!node.leases.empty()||node.automatic||node.audition;
+        if(d.animateCombo&&who.remote()&&d.reusable&&node.steadyValues(GetTickCount64()))
+            d.animateCombo=false;
     }catch(...){d.combination={};}
 }
 static void planCombos(Driver& d,InputPose& input,uint64_t now){

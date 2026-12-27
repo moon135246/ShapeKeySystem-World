@@ -484,7 +484,9 @@ struct PanelData {
     std::shared_ptr<const Profile> profile=std::make_shared<Profile>();
     std::shared_ptr<const Control> control=std::make_shared<Control>();
     std::wstring health=L"等待驱动",partIssue;
-    uint64_t revision=0,reloadRequest=0;
+    // Showing a panel wakes the normal equipment checks. Only an explicit
+    // rescan should invalidate target handles and the mirror's outfit.
+    uint64_t revision=0,reviewRequest=0,reloadRequest=0;
     uint64_t neutralRequest=0,previewStart=0;RowId previewRow{};std::set<RowId> previewRows;
     uint64_t localId{},localRevision{};
     InputPose live;std::filesystem::path file;bool dirty=false,loadFailed=false;

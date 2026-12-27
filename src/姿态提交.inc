@@ -125,7 +125,8 @@
         if(now>=lastCheck){
             settingsUpdate();lastCheck=now+250;
             std::lock_guard guard(panel.lock);
-            if(lastReload!=panel.reloadRequest){
+            if(lastReview!=panel.reviewRequest||lastReload!=panel.reloadRequest){
+                lastReview=panel.reviewRequest;
                 lastReload=panel.reloadRequest;
                 npcWatch.review();
                 for(auto& s:parts){s.next=0;s.retry.clear();}

@@ -14,6 +14,7 @@
 #include "组合编辑.hpp"
 #include "表情镜同步.hpp"
 #include "装备姿态读取.hpp"
+#include "表情节拍.hpp"
 #include <chrono>
 #include <memory>
 
@@ -76,7 +77,8 @@ void log(const std::string& s){
                 if(input.face){
                     actor.expected=f.owner;
                     if(remote&&!actor.animateCombo&&actor.reusable&&!actor.hasCues&&face.strength==1&&(f.confirmed||f.probed)&&
-                       actor.solved==face.computations&&actor.solvedGeneration==face.generation&&actor.solvedRevision==revision&&
+                       actor.solvedGeneration==face.generation&&actor.solvedRevision==revision&&
+                       (actor.solved==face.computations||actor.behindCamera(frameTick))&&
                        std::all_of(parts.begin(),parts.end(),[](auto& s){
                            return !s.ready||std::all_of(s.active.rows.begin(),s.active.rows.end(),[](auto& r){return r.evaluated;});
                        })){
@@ -93,6 +95,7 @@ void log(const std::string& s){
                 if(!remote)blinkMeter={};
             }
             actor.solved=face.computations;actor.solvedGeneration=face.generation;actor.solvedRevision=revision;
+            if(remote)actor.lastSolveAt=frameTick;
             input.available=raw.valid;
             if(!remote&&input.face!=faceValid){log(input.face?"native face signals active":"native face signals unavailable");faceValid=input.face;}
             automaticSignals(raw,input.face&&!face.eyeMap.identity?&face.original:nullptr,*profile,config,input,w);

@@ -62,6 +62,37 @@ void extensionTest(){
     }
     std::cout<<"PASS Endfield 44, ARKit fallback, exact and LOD, 101 angles of vowel budget\n";
 }
+void cadenceTest(){
+    using C=FaceCadence;
+    check(!C::probe(2000,1750,2000,2125,false)&&C::probe(2000,1650,2000,2125,false),"settle before probe");
+    check(!C::probe(2000,1000,2000,2077,false)&&C::probe(2000,400,500,2001,false),"drawn and idle deadlines");
+    check(!C::probe(2000,400,0,2000,false)&&!C::probe(2000,400,2000,2125,true),"force confirmation");
+    check(C::defer(2000,1500,1950,-300)&&!C::defer(2000,1501,1950,-300),"draw grace");
+    check(!C::defer(2000,1000,1936,-300)&&!C::defer(2000,1000,1950,1)&&
+          !C::defer(2000,1000,1950,NAN)&&!C::defer(2000,1000,1950,-100),"refresh deadline and view");
+    combo::Snapshot s;s.actor.kind=WSK_NPC;
+    Mesh m{};m.relative=true;m.keys.resize(3);
+    m.keys[1].name="x";m.keys[2].name="y";m.keys[1].high=m.keys[2].high=1;
+    s.add(m,2,"pl/test",12,13);s.initialize(combo::Library{});
+    combo::Address x{WSK_VALUE,1},y{WSK_VALUE,2};
+    auto tick=[&](uint64_t now){
+        InputPose p;p.mode="auto";RowPose pose{};
+        s.begin(now);s.planFrame(p,now,-1);s.mix(2,0,pose,nullptr,now);
+        return s.steadyValues(now);
+    };
+    s.leases[x]["owner"]={"owner","",++s.serial,500,1,.5f,{50,50,0}};
+    check(!tick(100)&&tick(151)&&!s.steadyValues(500),"do not reuse a blend or expired lease");
+    s.leases[x]["owner"].until=900;
+    check(s.steadyValues(501),"heartbeat keeps settled values");
+    s.leases[y]["owner"]={"owner","",++s.serial,900,1,.7f,{}};
+    check(!s.steadyValues(502)&&tick(503),"new value must reach mesh");
+    s.leases.erase(x);
+    check(!s.steadyValues(504)&&!tick(505)&&tick(560),"release fade while another value remains");
+    s.leases[y]["owner"].order=++s.serial;
+    check(!s.steadyValues(561)&&tick(562),"changed direct value");
+    s.dirty=true;check(!s.steadyValues(563),"preset reload");
+    std::cout<<"PASS face cadence, off-camera limits, direct lease expiry, renewal and exit fade\n";
+}
 void passiveTest(){
     for(auto kind:{WSK_LOCAL,WSK_PEER,WSK_NPC,WSK_CINEMATIC,WSK_PREVIEW}){
         combo::Snapshot normal;normal.actor.kind=kind;

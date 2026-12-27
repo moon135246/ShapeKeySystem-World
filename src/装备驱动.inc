@@ -92,8 +92,8 @@ struct Driver {
     FacePose face;bool faceValid=false;
     uint64_t nextSampleReport=0;
     // A draw restore is evidence of recording, never a claim of visibility on screen.
-    uint64_t observedDraw{},lastDrawAt{},lastChangeAt{},sampleDue{},probes{},reused{};
-    uint64_t solved{},solvedRevision{},solvedGeneration{};
+    uint64_t observedDraw{},lastDrawAt{},lastChangeAt{},sampleDue{},probes{},reused{},watchSince{};
+    uint64_t solved{},solvedRevision{},solvedGeneration{},lastSolveAt{};
     bool reusable{},hasCues{};
     FacePose::Identity expected{};
     bool currentFace() const{
@@ -103,12 +103,29 @@ struct Driver {
         return solvedGeneration==face.generation&&face.canPresentFace(face.liveIdentity());
     }
     bool idleCandidate(uint64_t now){
+        if(!watchSince)watchSince=now;
         uint64_t draw=0;
         for(const auto& s:parts)if(s.ready)for(const auto& route:s.active.routes)
             if(route.bindings)draw+=route.bindings->restored.load(std::memory_order_acquire);
+        const bool resumed=draw!=observedDraw&&(!lastDrawAt||now-lastDrawAt>=FaceCadence::idleMs);
         if(draw!=observedDraw){if(draw)lastDrawAt=now;observedDraw=draw;}
-        return lastChangeAt&&now>=lastChangeAt+1500&&(!lastDrawAt||now>=lastDrawAt+1500)
-               &&now<sampleDue&&face.strength==1;
+        return face.strength==1&&FaceCadence::probe(now,lastChangeAt,lastDrawAt,sampleDue,resumed);
+    }
+    bool behindCamera(uint64_t now)const{
+        // Only ordinary NPCs. Keep live hunters, story actors and a camera
+        // cut back to the actor on the normal update path.
+        if(!subject.nonPlayer()||subject.character.cinematic()||face.busy())return false;
+        const auto watched=lastDrawAt?lastDrawAt:watchSince;
+        if(!watched||now<watched||now-watched<500)return false;
+        __try{
+            mirror::LensSample lens{};
+            if(!mirror::PoseReader::mainView(lens,{})||!presentActor(subject))return false;
+            auto p=field<Vec3>(subject.actor,0x160);
+            p[1]+=150.f;
+            float z=lens.view.a[3][2];
+            for(unsigned i=0;i<3;++i)z+=p[i]*lens.view.a[i][2];
+            return FaceCadence::defer(now,watched,lastSolveAt,-z);
+        }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
     std::array<SlotView,modelSlots> worn{};
     std::shared_ptr<const Profile> bound,committed;
@@ -260,7 +277,7 @@ struct Runtime : Driver {
         explicit ScanScope(Runtime& value):r(value){r.scanFiles.clear();r.inRosterScan=true;}
         ~ScanScope(){r.inRosterScan=false;r.scanFiles.clear();}
     };
-    ModelCache cache;uint64_t generation=0,lastReload=0,lastCheck=0,lastReport=0;
+    ModelCache cache;uint64_t generation=0,lastReview=0,lastReload=0,lastCheck=0,lastReport=0;
     Retry deviceRetry;
     uint64_t writes=0,frames=0,submits=0,readbacks=0,cpuUs=0,gpuUs=0;
 

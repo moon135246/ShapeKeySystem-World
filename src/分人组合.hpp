@@ -132,6 +132,20 @@ struct Snapshot {
     float hp=-1;
     FaceValues values{};FaceMask available{};
     bool paused=false,dirty=true,needsHealth=false,needsMotion=false,active=false,tie=false;
+    bool blending=false;
+    // Renewing a settled direct value does not animate a frozen face. Check
+    // releases and deadlines too: neither necessarily increments serial.
+    bool steadyValues(T now)const{
+        if(!active||dirty||blending||paused||automatic||loaded||audition||auditionPending||
+           !panelOrders.empty()||serial!=applied||leases.empty()||leases.size()!=plan.size())return false;
+        for(auto& [addr,set]:leases){
+            if(addr.op!=WSK_VALUE||set.size()!=1)return false;
+            auto it=plan.find(addr.key);
+            const auto& l=set.begin()->second;
+            if(l.until<=now||it==plan.end()||it->second.channel||it->second.token!=l.order)return false;
+        }
+        return true;
+    }
     std::vector<S> models;
     U separators{},times{},duplicates{};
     // Immutable for this target. A different input capability rotates the handle.
@@ -298,6 +312,7 @@ struct Snapshot {
         if(p!=loaded||dirty){compile(p);dirty=false;}
     }
     void planFrame(const InputPose& input,T now,float health,const Capture* camera=nullptr){
+        blending=false;
         if(!started)started=now;
         applied=serial;available=input.available;values=input.signals;
         // Optional decimation only for mapped native signals and track samples.
@@ -461,6 +476,7 @@ struct Snapshot {
                 if(!panelOrders.empty())if(auto p=panelOrders.find(k.id);p!=panelOrders.end())
                     p->second.resolve(k,edit,aim,b);
                 b.apply(k,base,aim,now);
+                if(k.flags&WSK_BLENDING)blending=true;
                 if(!b.owner.empty()){
                     if(time)pose.time=k.current;
                     else{pose.weights[k.name]=k.current;pose.enabled.insert(k.name);}

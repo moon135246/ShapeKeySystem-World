@@ -62,7 +62,7 @@
         bool ok=id.face&&id.sameRig(f.rig)&&f.npcRig.compatible;
         if(ok!=v.npcPoseReady){
             v.npcPoseReady=ok;v.reusable=false;v.faceWindow.clear();
-            v.nextNpcReport=v.lastChangeAt=v.lastDrawAt=v.observedDraw=v.sampleDue=0;
+            v.nextNpcReport=v.lastChangeAt=v.lastDrawAt=v.observedDraw=v.sampleDue=v.watchSince=v.lastSolveAt=0;
             if(!ok)instance::suspend();
             for(auto& s:v.parts)s.changed();
         }
