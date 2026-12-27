@@ -244,6 +244,15 @@ float3 sceneDisplay(float3 hdr){
     float white=.4*smoothstep(8.,21.,peak)*saturate(.5*floorChannel);
     return .042+.943*lerp(mapped,1.,white);
 }
+// Keep the mirror's HDR highlights distinct before the display transfer
+// flattens them. Scale RGB together so a saturated emitter can stay vivid.
+float3 modelShoulder(float3 rgb,float y,float coverage,float knee,float ceiling){
+    float span=ceiling-knee;
+    float d=max(y-knee,0.);
+    // k + d*span/(d+span) meets the original line with unit slope at k.
+    float gain=(knee+span*d/(d+span))/max(y,knee);
+    return rgb*lerp(1.,gain,coverage);
+}
 float4 QuadPS(Full v):SV_Target{
     float4 source=baseTex.SampleLevel(linearSampler,v.uv,0);
     float3 color=source.rgb;
@@ -253,7 +262,14 @@ float4 QuadPS(Full v):SV_Target{
         float peak=max(glare.x,max(glare.y,glare.z));
         float chroma=peak-min(glare.x,min(glare.y,glare.z));
         float scatter=.12+.242*smoothstep(1.6,4.,peak)+.36*smoothstep(.235,1.18,chroma);
-        float3 hdr=clamp(exposed(source)+lerp(scatter,.28,contrast)*glare,0.,40.);
+        float coverage=saturate(source.a);
+        float3 halo=lerp(scatter,.28,contrast)*glare;
+        // Rein in broad white glare on the model before it veils the fabric.
+        // Leave coloured halos and scatter over the sky alone.
+        halo=modelShoulder(halo,min(halo.x,min(halo.y,halo.z)),coverage,.45,.95);
+        float3 hdr=max(exposed(source)+halo,0.);
+        float y=dot(hdr,float3(.2126,.7152,.0722));
+        hdr=min(modelShoulder(hdr,y,coverage,lerp(4.,5.,contrast),11.5),40.);
         float3 encoded=studioDisplay(hdr);
         // Soft display-space toe and shoulder. Maintain cool shadows and retain
         // the chroma of thin coloured layers against bright neighbouring channels.

@@ -38,7 +38,7 @@ void mirrorResolve(Device& device){
     auto cb=device.make(D3D11_BIND_CONSTANT_BUFFER,D3D11_USAGE_DEFAULT,Bytes(64));
     ctx->PSSetConstantBuffers(0,1,cb.GetAddressOf());
     using Pixel=std::array<float,4>;
-    auto run=[&](Pixel color,float contrast=1.f,float reduction=0.f){
+    auto run=[&](Pixel color,float contrast=1.f,float reduction=0.f,float nearbyGlare=0.f){
         float params[16]{};params[11]=-1-contrast;params[12]=params[14]=1;params[15]=reduction;
         ctx->UpdateSubresource(cb.Get(),0,nullptr,params,0,0);
         ctx->UpdateSubresource(input.Get(),0,nullptr,color.data(),sizeof(Pixel),0);
@@ -47,6 +47,11 @@ void mirrorResolve(Device& device){
         ctx->OMSetRenderTargets(1,bright.GetAddressOf(),nullptr);
         ctx->PSSetShader(gather.Get(),nullptr,0);ctx->Draw(3,0);
         ctx->OMSetRenderTargets(1,display.GetAddressOf(),nullptr);
+        if(nearbyGlare>0){
+            // Simulate a bright neighbour scattering onto a dimmer surface.
+            Pixel field{nearbyGlare,nearbyGlare,nearbyGlare,1};
+            ctx->UpdateSubresource(glow.Get(),0,nullptr,field.data(),sizeof(Pixel),0);
+        }
         ctx->PSSetShaderResources(2,1,halo.GetAddressOf());
         ctx->PSSetShader(resolve.Get(),nullptr,0);ctx->Draw(3,0);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
@@ -68,6 +73,19 @@ void mirrorResolve(Device& device){
     check(run({10,10,10,1},1,.5f)==high,"same exposure before glare and resolve");
     auto blue=run({1,2,12,1});
     check(blue[2]>.9f&&blue[0]<blue[1]&&blue[1]<.7f,"coloured highlight separation");
+    // An ordinary midtone should still follow the unmodified scene transfer.
+    float middle=.042f+.943f*std::sqrt(1.f-std::exp(-.21f));
+    check(std::abs(run({2,2,2,1})[1]-middle)<.001f,"mirror midtone unchanged");
+    auto spill=run({2,2,2,1},1,0,25);
+    check(spill[1]>middle&&spill[1]<run({3,3,3,1})[1],"limit white glare on the model");
+    check(run({2,2,2,0},1,0,25)[1]>.9f,"preserve glare outside the model");
+    for(float contrast:{0.f,.5f,1.f}){
+        auto grey=[&](float x){return run({x,x,x,1},contrast)[1];};
+        float a=grey(8),b=grey(12),c=grey(24),d=grey(48),e=grey(96);
+        check(a>.80f&&b-a>.01f&&c>b&&d>c&&e>d&&e<.98f,"mirror highlight gradation");
+    }
+    auto skyWhite=run({24,24,24,0}),edge=run({24,24,24,.5f}),solid=run({24,24,24,1});
+    check(skyWhite[1]>.98f&&skyWhite[1]>edge[1]&&edge[1]>solid[1],"mirror coverage only");
     ctx->ClearState();
-    std::cout<<"PASS mirror HDR curve, glare, colour and sky\n";
+    std::cout<<"PASS mirror HDR curve, soft limits, glare, colour and sky\n";
 }
