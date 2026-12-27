@@ -99,9 +99,6 @@ void after11(safetyhook::Context& c){
     if(saved11.restore(c.rsp))++restored;
 }
 void boundary11(safetyhook::Context& c){
-#ifdef SKS_OVERLAY_PREVIEW
-    overlay::frame11(c.rdi);
-#endif
     if(!pending.load())return;
     auto plan=active.load();
     if(!plan||plan->empty()||GetTickCount64()-heartbeat.load()>400)return;
