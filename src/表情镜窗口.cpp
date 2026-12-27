@@ -275,7 +275,7 @@ struct Session {
             displayed.reset();loading=true;redraw();
             renderer.reset();
             auto next=std::make_unique<Renderer>();
-            next->open(home.parent_path().parent_path(),*frame->body.outfit,link->stop);
+            next->open(home.parent_path().parent_path(),*frame->body.outfit,link->stop,false,false,&frame->body);
             next->preferScene=useShaders;
             next->resize(px(W-1)-px(1),sceneHeight());
             renderer=std::move(next);dirty=true;previousEpoch=epoch;
@@ -287,7 +287,9 @@ struct Session {
                 <<" partial="<<scene.partial<<" faceLayers="<<scene.faces<<" waves="<<scene.waves
                 <<" probes="<<scene.probeUsers<<" meshUpdates="<<scene.updateUsers<<" environment="<<scene.envUsers
                 <<" common_missing="<<scene.commonMissing<<" typed_defaults="<<scene.typedDefaults<<" map_defaults="<<scene.defaultsUsed<<" available="<<renderer->available()
-                <<" detail="<<scene.reason<<'\n';
+                <<" shared_geometry="<<renderer->sharedGeometry<<" vertices="<<renderer->vertices
+                <<" textures="<<renderer->colors.size()<<" layered="<<renderer->layered.size()<<" bytes="<<renderer->textureBytes
+                <<" mip_steps="<<renderer->plan.reduced<<" budget_skips="<<renderer->plan.omitted<<" detail="<<scene.reason<<'\n';
             if(verify)trace<<GetTickCount64()<<" programs="<<renderer->scene.ready
                 <<" complete="<<renderer->available()<<" textures="<<renderer->colors.size()
                 <<" bytes="<<renderer->textureBytes<<" detail="<<renderer->scene.reason<<std::endl;

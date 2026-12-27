@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include "星盘着色器.inc"
 #include "装备模型读取.hpp"
+#include "镜窗贴图.hpp"
 #include "子场景材质.hpp"
 #include <deque>
 #pragma comment(lib,"d3d11.lib")
@@ -94,7 +95,7 @@ struct Renderer {
     ComPtr<ID3D11RasterizerState> front,project;
     ComPtr<ID3D11BlendState> transparent;
     ComPtr<ID3D11DepthStencilState> noWrite;
-    unsigned drawn{},missing{},loaded{},textureBytes{},vertices{},triangles{};
+    unsigned drawn{},missing{},loaded{},textureBytes{},vertices{},triangles{},sharedGeometry{};
     uint64_t change{};
     std::wstring label;
     struct Stream {
@@ -130,84 +131,73 @@ struct Renderer {
         ComPtr<ID3D11Texture2D> p;
         dxcheck(device->CreateTexture2D(&d,nullptr,&p),"target");return p;
     }
-    unsigned albedo(const fs::path& native,const std::string& path,bool auxiliary=false,bool keyed=false){
+    TexturePlan plan;
+    struct Pixels {
+        TexInfo info;
+        unsigned first{},total{};
+        Bytes bytes;
+        std::vector<D3D11_SUBRESOURCE_DATA> mip;
+    };
+    Pixels pixels(const fs::path& native,const std::string& path,unsigned type,bool auxiliary=false){
+        const auto entry=plan.images.find({path,type});
+        if(entry!=plan.images.end()&&!entry->second.error.empty())throw std::runtime_error(entry->second.error);
+        TextureFile file(asset(native,path,L".tex"),type);
+        const auto& t=file.info;
+        // The file can change after inspection. Validate the actual allocation
+        // against the remaining budget, including WARP's second typed resource.
+        const unsigned limit=auxiliary&&t.format==2?512:1024;
+        const unsigned first=entry==plan.images.end()?t.preferred(limit):entry->second.first;
+        check(first<t.levels,"TEX changed");
+        const auto cost=t.cost(first,software);
+        check(cost<=textureBudget-textureBytes,"TEX budget");
+        Pixels image{t,first,unsigned(cost)};
+        image.bytes.resize(size_t(t.cost(first,false)));
+        image.mip.reserve(t.layers*(t.levels-first));
+        size_t at=0;
+        for(unsigned layer=0;layer<t.layers;++layer)for(unsigned i=first;i<t.levels;++i){
+            auto data=image.bytes.data()+at;
+            const auto offset=file.offsets[layer*t.levels+i];
+            check(bool(file.input.seekg(offset).read(reinterpret_cast<char*>(data),t.bytes(i))),"TEX mip read");
+            image.mip.push_back({data,t.pitch(i),unsigned(t.slice(i))});at+=size_t(t.bytes(i));
+        }
+        return image;
+    }
+    unsigned albedo(const fs::path& native,const std::string& path,bool auxiliary=false){
         if(auto p=colorTable.find(path);p!=colorTable.end())return p->second;
-        check(colors.size()<112,"texture count");
-        auto file=asset(native,path,L".tex");
-        auto bytes=readModelFile(file);
-        auto levels=at<unsigned>(bytes,20),w=at<unsigned>(bytes,24),h=at<unsigned>(bytes,28);
-        auto fmt=at<unsigned>(bytes,36);
-        check(at<unsigned>(bytes,0)==5784916&&at<unsigned>(bytes,4)==16&&at<unsigned>(bytes,16)==2&&at<unsigned>(bytes,32)==1&&
-              w&&h&&w<=16384&&h<=16384&&levels>0&&levels<=16,"unsupported TEX");
-        DXGI_FORMAT linear=DXGI_FORMAT_UNKNOWN,srgb=DXGI_FORMAT_UNKNOWN,shared=DXGI_FORMAT_UNKNOWN;
-        unsigned unit=16,block=4;
-        switch(fmt){
-        case 1:linear=DXGI_FORMAT_R32G32B32A32_FLOAT;block=1;break;
-        case 2:linear=DXGI_FORMAT_R16G16B16A16_FLOAT;block=1;unit=8;break;
-        case 9:srgb=DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;shared=DXGI_FORMAT_R8G8B8A8_TYPELESS;[[fallthrough]];
-        case 7:linear=DXGI_FORMAT_R8G8B8A8_UNORM;block=1;unit=4;break;
-        case 19:linear=DXGI_FORMAT_R8G8_UNORM;block=1;unit=2;break;
-        case 23:srgb=DXGI_FORMAT_BC1_UNORM_SRGB;shared=DXGI_FORMAT_BC1_TYPELESS;[[fallthrough]];
-        case 22:linear=DXGI_FORMAT_BC1_UNORM;unit=8;break;
-        case 24:linear=DXGI_FORMAT_BC4_UNORM;unit=8;break;
-        case 26:linear=DXGI_FORMAT_BC5_UNORM;break;
-        case 28:linear=DXGI_FORMAT_BC6H_UF16;break;
-        case 29:linear=DXGI_FORMAT_BC6H_SF16;break;
-        case 31:srgb=DXGI_FORMAT_BC7_UNORM_SRGB;shared=DXGI_FORMAT_BC7_TYPELESS;[[fallthrough]];
-        case 30:linear=DXGI_FORMAT_BC7_UNORM;break;
-        default:throw std::runtime_error("unsupported TEX format");
-        }
-        // Prioritise the actual morph stream, independent of mod names. Keep
-        // headroom for effects even on outfits with many different base maps.
-        unsigned maxDim=auxiliary?(fmt==2?512:1024):keyed?4096:1024;
-        if(!auxiliary&&!keyed&&textureBytes<(32u<<20)&&srgb)maxDim=2048;
-        unsigned first=0;while(first+1<levels&&std::max(w,h)>>first>maxDim)first++;
-        D3D11_TEXTURE2D_DESC d{};d.Width=std::max(1u,w>>first);d.Height=std::max(1u,h>>first);
-        d.MipLevels=levels-first;d.ArraySize=d.SampleDesc.Count=1;
-        d.Format=srgb?(software?srgb:shared):linear;
-        d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-        d.Usage=D3D11_USAGE_IMMUTABLE;
-        D3D11_SUBRESOURCE_DATA mip[16]{};unsigned total=0;
-        for(unsigned i=0;i<d.MipLevels;i++){
-            auto off=at<uint64_t>(bytes,184+8*(first+i));
-            unsigned x=std::max(1u,d.Width>>i),y=std::max(1u,d.Height>>i);
-            unsigned pitch=unit*((x+block-1)/block);
-            uint64_t length=uint64_t(pitch)*((y+block-1)/block);
-            check(length<=(240u<<20),"TEX mip limit");
-            unsigned size=unsigned(length);
-            check(off<=bytes.size()&&size<=bytes.size()-off&&size<=(240u<<20)-textureBytes-total,"TEX bounds");
-            mip[i]={bytes.data()+off,pitch,size};total+=size;
-        }
+        check(colors.size()<maxImages+colorTable.count(""),"texture count");
+        auto image=pixels(native,path,2,auxiliary);
+        auto& t=image.info;
+        const unsigned first=image.first;
+        auto mip=image.mip.data();
+        D3D11_TEXTURE2D_DESC d{};d.Width=std::max(1u,t.width>>first);d.Height=std::max(1u,t.height>>first);
+        d.MipLevels=t.levels-first;d.ArraySize=d.SampleDesc.Count=1;
+        d.Format=t.srgb?(software?t.srgb:t.shared):t.linear;
+        d.BindFlags=D3D11_BIND_SHADER_RESOURCE;d.Usage=D3D11_USAGE_IMMUTABLE;
         ComPtr<ID3D11Texture2D> texture;
         dxcheck(device->CreateTexture2D(&d,mip,&texture),"gear texture");
-        // One allocation, two interpretations. In 0.8.5 the shader consumes encoded
-        // sRGB colour directly, and only samples float auxiliaries up to 256px.
+        // Native shaders use linear colour. Classic samples encoded colour
+        // and uses a smaller mip for floating-point detail textures.
         D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
         sd.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2D;
-        sd.Format=srgb?srgb:linear;
+        sd.Format=t.srgb?t.srgb:t.linear;
         sd.Texture2D.MipLevels=d.MipLevels;
         ComPtr<ID3D11ShaderResourceView> view,classic;
         dxcheck(device->CreateShaderResourceView(texture.Get(),&sd,&view),"gear view");
-        if(srgb||(fmt==2&&std::max(d.Width,d.Height)>256&&d.MipLevels>1)){
-            if(srgb)sd.Format=linear;
+        if(t.srgb||t.classicMip(first)){
+            if(t.srgb)sd.Format=t.linear;
             else{++sd.Texture2D.MostDetailedMip;--sd.Texture2D.MipLevels;}
             // In the software driver a second view can fault inside D3D10Warp.
-            // Keep the same sampling range using a separate typed allocation there.
             if(software){
                 auto start=sd.Texture2D.MostDetailedMip;
                 auto alt=d;alt.Format=sd.Format;alt.MipLevels=sd.Texture2D.MipLevels;
                 alt.Width=std::max(1u,d.Width>>start);alt.Height=std::max(1u,d.Height>>start);
-                for(unsigned i=start;i<d.MipLevels;++i){
-                    check(mip[i].SysMemSlicePitch<=(240u<<20)-textureBytes-total,"TEX budget");
-                    total+=mip[i].SysMemSlicePitch;
-                }
                 ComPtr<ID3D11Texture2D> duplicate;
                 dxcheck(device->CreateTexture2D(&alt,mip+start,&duplicate),"software classic texture");
                 dxcheck(device->CreateShaderResourceView(duplicate.Get(),nullptr,&classic),"software classic view");
             }else dxcheck(device->CreateShaderResourceView(texture.Get(),&sd,&classic),"classic view");
         }else classic=view;
         classicColors.push_back(classic);
-        auto index=unsigned(colors.size());colors.push_back(view);colorTable.emplace(path,index);textureBytes+=total;return index;
+        auto index=unsigned(colors.size());colors.push_back(view);colorTable.emplace(path,index);textureBytes+=image.total;return index;
     }
     unsigned plainTexture(){
         constexpr auto name="";
@@ -224,47 +214,12 @@ struct Renderer {
     ID3D11ShaderResourceView* layeredView(const fs::path& native,const std::string& path,unsigned type){
         auto key=std::make_pair(path,type);
         if(auto it=layered.find(key);it!=layered.end())return it->second.Get();
-        check(layered.size()<64,"layered texture count");
-        auto bytes=readModelFile(asset(native,path,L".tex"));
-        auto levels=at<unsigned>(bytes,20),w=at<unsigned>(bytes,24),h=at<unsigned>(bytes,28);
-        auto layers=at<unsigned>(bytes,32),fmt=at<unsigned>(bytes,36),depth=at<unsigned>(bytes,40);
-        check(at<unsigned>(bytes,0)==5784916&&at<unsigned>(bytes,4)==16&&
-            (at<unsigned>(bytes,16)==type||(type==5&&at<unsigned>(bytes,16)==2&&layers==1))&&
-            w&&h&&w<=16384&&h<=16384&&levels&&levels<=15&&
-            ((type==3&&layers==1&&depth&&depth<=512&&w<=2048&&h<=2048)||
-             (type==5&&depth==1&&layers&&layers<=256)||(type==6&&depth==1&&layers==6&&w==h))&&
-            (std::max({w,h,depth})>>(levels-1)),"layered TEX header");
-        unsigned unit=16,block=4;
-        DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
-        switch(fmt){
-        case 1:format=DXGI_FORMAT_R32G32B32A32_FLOAT;block=1;break;
-        case 2:format=DXGI_FORMAT_R16G16B16A16_FLOAT;block=1;unit=8;break;
-        case 7:case 9:format=fmt==9?DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM;block=1;unit=4;break;
-        case 19:format=DXGI_FORMAT_R8G8_UNORM;block=1;unit=2;break;
-        case 22:case 23:format=fmt==23?DXGI_FORMAT_BC1_UNORM_SRGB:DXGI_FORMAT_BC1_UNORM;unit=8;break;
-        case 24:format=DXGI_FORMAT_BC4_UNORM;unit=8;break;
-        case 26:format=DXGI_FORMAT_BC5_UNORM;break;
-        case 28:case 29:format=fmt==28?DXGI_FORMAT_BC6H_UF16:DXGI_FORMAT_BC6H_SF16;break;
-        case 30:case 31:format=fmt==31?DXGI_FORMAT_BC7_UNORM_SRGB:DXGI_FORMAT_BC7_UNORM;break;
-        default:throw std::runtime_error("layered TEX format");
-        }
-        unsigned first=0;
-        while(first+1<levels&&(std::max(w,h)>>first)>1024)++first;
-        unsigned total=0;
-        uint64_t end=184+8*layers*levels;
-        std::vector<D3D11_SUBRESOURCE_DATA> init;
-        for(unsigned layer=0;layer<layers;++layer)for(unsigned i=0;i<levels;++i){
-            auto off=at<uint64_t>(bytes,184+8*(layer*levels+i));
-            unsigned x=std::max(1u,w>>i),y=std::max(1u,h>>i),z=std::max(1u,depth>>i);
-            unsigned pitch=unit*((x+block-1)/block);
-            uint64_t slice=uint64_t(pitch)*((y+block-1)/block),size=slice*z;
-            check(off>=end&&off<=bytes.size()&&size<=bytes.size()-off,"layered TEX mip range");
-            end=off+size;
-            if(i<first)continue;
-            check(size<=(240u<<20)-textureBytes-total,"layered TEX budget");
-            total+=unsigned(size);
-            init.push_back({bytes.data()+off,pitch,unsigned(slice)});
-        }
+        check(layered.size()<maxLayered,"layered texture count");
+        auto image=pixels(native,path,type);
+        auto& init=image.mip;
+        auto& t=image.info;
+        const auto format=t.srgb?t.srgb:t.linear;
+        const unsigned w=t.width,h=t.height,depth=t.depth,layers=t.layers,levels=t.levels,first=image.first;
         ComPtr<ID3D11ShaderResourceView> view;
         if(type==3){
             D3D11_TEXTURE3D_DESC d{};
@@ -287,10 +242,29 @@ struct Renderer {
             else {desc.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2DARRAY;desc.Texture2DArray.ArraySize=layers;desc.Texture2DArray.MipLevels=d.MipLevels;}
             dxcheck(device->CreateShaderResourceView(obj.Get(),&desc,&view),"array/cube view");
         }
-        layered.emplace(key,view);textureBytes+=total;return view.Get();
+        layered.emplace(key,view);textureBytes+=image.total;return view.Get();
     }
-    void geometry(const Slice& s,const Bytes& bytes,unsigned texture,Stream* stream){
-        check(vertices+s.count<1800000&&triangles+s.size/3<3800000,"mirror geometry budget");
+    // One candidate per size in the current piece. Variant meshes often
+    // repeat identical immutable data. Never alias a writable morph stream.
+    using StaticMeshes=std::map<std::pair<unsigned,unsigned>,std::pair<Slice,const Geometry*>>;
+    void geometry(const Slice& s,const Bytes& bytes,Stream* stream,StaticMeshes& cache){
+        check(triangles+s.size/3<3800000,"mirror triangle budget");
+        Geometry mesh;
+        mesh.size=s.size;mesh.kind=s.kind;mesh.eight=s.weights==8;
+        mesh.slot=s.file;mesh.row=s.row;mesh.fallback=s.fallback;
+        const auto key=std::pair{s.count,s.size};
+        if(auto it=cache.find(key);!stream&&it!=cache.end()){
+            auto& [a,prev]=it->second;
+            if(a.sub==s.sub&&a.stride==s.stride&&a.weights==s.weights&&a.weightOffset==s.weightOffset&&
+               !memcmp(bytes.data()+a.start,bytes.data()+s.start,size_t(s.count)*s.stride)&&
+               !memcmp(bytes.data()+a.indices,bytes.data()+s.indices,size_t(s.size)*2)){
+                mesh.positions=prev->positions;mesh.appearance=prev->appearance;mesh.indices=prev->indices;
+                mesh.bounds=prev->bounds;
+                meshes.push_back(std::move(mesh));triangles+=s.size/3;++sharedGeometry;
+                return;
+            }
+        }
+        check(vertices+s.count<1800000,"mirror vertex budget");
         std::vector<Vec3> p(s.count);
         std::vector<Appearance> a(s.count);
         std::array<Bounds,boneLimit> bounds{};
@@ -306,12 +280,9 @@ struct Renderer {
             skinVertex(a[i],v,s,unsigned(rig[s.file].inverse.size()));
             for(unsigned k=0;k<s.weights;k++)if(a[i].weights[k])bounds[a[i].bones[k]].add(p[i]);
         }
-        Geometry mesh;
         for(unsigned k=0;k<boneLimit;k++)if(bounds[k].lo[0]<=bounds[k].hi[0]){
             bounds[k].bone=k;mesh.bounds.push_back(bounds[k]);
         }
-        mesh.size=s.size;mesh.kind=s.kind;mesh.texture=mesh.classicTexture=texture;mesh.eight=s.weights==8;
-        mesh.slot=s.file;mesh.row=s.row;mesh.fallback=s.fallback;
         mesh.positions=buffer(p.data(),UINT(s.count*sizeof(Vec3)),D3D11_BIND_VERTEX_BUFFER,stream!=nullptr);
         const bool dynamicNormals=stream&&stream->key.dynamicNormals;
         mesh.appearance=buffer(a.data(),UINT(s.count*sizeof(Appearance)),D3D11_BIND_VERTEX_BUFFER,dynamicNormals);
@@ -322,6 +293,7 @@ struct Renderer {
             crc32({bytes.data()+s.start,size_t(s.count)*s.stride})==stream->key.basis,"live shape mismatch");
         vertices+=s.count;triangles+=s.size/3;
         meshes.push_back(std::move(mesh));if(stream){stream->mesh=&meshes.back();++mappedShapes;}
+        else cache[key]={s,&meshes.back()};
     }
     void detail(const fs::path& native,Geometry& m,const std::string& name,const Layers& layer){
         // Optional maps never replace a working base texture or suppress geometry.
@@ -348,7 +320,7 @@ struct Renderer {
             if(layer.emission.ends_with("UnderwearFlow"))m.effects|=Geometry::Flow;
         }
     }
-    void loadGear(const fs::path& native,const Outfit& suit,const std::atomic<bool>& stop){
+    void loadGear(const fs::path& native,const Outfit& suit,const std::atomic<bool>& stop,const Body* initial){
         change=suit.change;label=suitLabel(suit);
         struct Extra { Geometry* mesh;std::string name;Layers maps; };
         std::vector<Extra> optional;
@@ -371,20 +343,14 @@ struct Renderer {
                 try{maps=materials(native,piece.path);}
                 catch(const std::exception& e){if(scene.reason.empty())scene.reason=e.what();}
                 palettes[i]=buffer(nullptr,sizeof(Palette),D3D11_BIND_CONSTANT_BUFFER,true);
+                StaticMeshes cache;
                 for(unsigned j=0;j<piece.rows;j++){
                     check(!stop.load(),"closed");
                     try{
                         auto s=slice(piece,bytes,i,j);if(!s.count)continue;
                         unsigned key=~crc32({reinterpret_cast<const uint8_t*>(s.name.data()),s.name.size()});
                         auto& mapsForRow=maps[key];
-                        unsigned tex;
-                        try{
-                            const auto& color=mapsForRow.color;
-                            tex=color.empty()||color.starts_with("Assets\\default_tex\\")?plainTexture():
-                                albedo(native,color,false,bindings[i][j]!=nullptr);
-                        }
-                        catch(const std::exception&){tex=plainTexture();}
-                        geometry(s,bytes,tex,bindings[i][j]);
+                        geometry(s,bytes,bindings[i][j],cache);
                         optional.push_back({&meshes.back(),s.name,mapsForRow});
                     }catch(const std::exception&){++missing;}
                 }
@@ -392,6 +358,42 @@ struct Renderer {
         }
         check(!stop.load()&&!meshes.empty(),"no compatible equipped model");
         loaded=unsigned(meshes.size());
+        // Include hidden variants so switching the game's visibility mask does
+        // not require disk access. The initial mask only influences resolution.
+        for(bool base:{true,false})for(auto& entry:optional){
+            check(!stop.load(),"closed");
+            auto& m=*entry.mesh;auto& l=entry.maps;
+            const bool visible=!initial||initial->mask[m.slot].show(m.row,true);
+            auto request=[&](const std::string& path,unsigned type){
+                plan.add(path,type,base,base&&bindings[m.slot][m.row],visible,software,[&]{
+                    return TextureFile(asset(native,path,L".tex"),type).info;
+                });
+            };
+            if(base)request(l.color,2);
+            else if(scene.ready){
+                auto map=[&](unsigned code){
+                    if(code<4096)return;
+                    auto it=l.bindings.find(code&~4095u);
+                    if(it!=l.bindings.end())request(it->second,subscene::mapType(code));
+                };
+                if(l.family){
+                    for(unsigned code:l.family->pixelMaps)map(code);
+                    for(unsigned code:l.family->vertexMaps)map(code);
+                }else{
+                    request(l.normal,2);request(l.emission,2);request(l.rmt,2);
+                }
+            }
+        }
+        plan.fit(software);
+        for(auto& entry:optional){
+            check(!stop.load(),"closed");
+            auto& m=*entry.mesh;
+            const auto& color=entry.maps.color;
+            try{
+                m.texture=color.empty()||color.starts_with("Assets\\default_tex\\")?plainTexture():albedo(native,color);
+            }catch(const std::exception&){m.texture=plainTexture();}
+            m.classicTexture=m.texture;
+        }
         if(scene.ready){
             for(auto& entry:optional){
                 check(!stop.load(),"closed");
@@ -414,6 +416,7 @@ struct Renderer {
             }catch(const std::exception&){}
             detail(native,m,layer.name,layer.maps);
         }
+        plan.images.clear();
     }
     void viewport(unsigned w,unsigned h){
         D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};ctx->RSSetViewports(1,&vp);
@@ -495,7 +498,7 @@ struct Renderer {
             drawn+=m.visible;
         }
     }
-    void open(const std::filesystem::path& native,const Outfit& suit,const std::atomic<bool>& stop,bool warp=false,bool debugDevice=false){
+    void open(const std::filesystem::path& native,const Outfit& suit,const std::atomic<bool>& stop,bool warp=false,bool debugDevice=false,const Body* initial=nullptr){
         software=warp;
         D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
         dxcheck(D3D11CreateDevice(nullptr,warp?D3D_DRIVER_TYPE_WARP:D3D_DRIVER_TYPE_HARDWARE,nullptr,
@@ -543,7 +546,7 @@ struct Renderer {
         sampler.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;sampler.ComparisonFunc=D3D11_COMPARISON_NEVER;
         dxcheck(device->CreateSamplerState(&sampler,&edge),"post sampler");
         try{scene.open(device.Get(),native,input.Get());}catch(const std::exception& e){scene.reason=e.what();}
-        loadGear(native,suit,stop);
+        loadGear(native,suit,stop,initial);
         D3D11_RASTERIZER_DESC raster{};raster.CullMode=D3D11_CULL_NONE;raster.FillMode=D3D11_FILL_SOLID;
         raster.DepthClipEnable=TRUE;raster.DepthBias=4;raster.SlopeScaledDepthBias=1.65f;
         dxcheck(device->CreateRasterizerState(&raster,&project),"shadow raster");

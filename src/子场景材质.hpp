@@ -8,6 +8,10 @@
 // This runs on the mirror's own device. Never submit to the main camera's command list.
 namespace sks::mirror::subscene {
 using Microsoft::WRL::ComPtr;
+inline unsigned mapType(unsigned code){
+    const unsigned def=code&4095u;
+    return def==8?3:def==9?5:def==10?6:2;
+}
 inline bool authentic(const Bytes& d,const char* expected){
     BCRYPT_ALG_HANDLE provider=nullptr;
     if(BCryptOpenAlgorithmProvider(&provider,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)return false;
@@ -254,7 +258,7 @@ struct Kit {
             if(code<4096)return nullptr;
             auto it=l.bindings.find(code&~4095u);
             unsigned def=code&4095u;
-            unsigned type=def==8?3:def==9?5:def==10?6:2;
+            unsigned type=mapType(code);
             if(it!=l.bindings.end()&&!it->second.empty()){
                 auto& name=it->second;
                 if(name.starts_with("Assets\\default_tex\\")){

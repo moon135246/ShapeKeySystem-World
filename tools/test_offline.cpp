@@ -8,6 +8,7 @@
 #include "自动信号.hpp"
 #include "面板方案.hpp"
 #include "表情镜同步.hpp"
+#include "镜窗贴图.hpp"
 #include "镜窗层级.hpp"
 #include "本机差分读取.hpp"
 #include "平台接入.hpp"
@@ -46,6 +47,8 @@ template<class F> void rejects(F fn, const char* expected) {
     }
     throw std::runtime_error(std::string("Expected rejection: ") + expected);
 }
+
+#include "test_mirror_textures.inc"
 
 // One triangle, one mask and two keys. No production asset is embedded.
 Bytes triangle(bool relative = true, std::string target = "左眼", float frame = 26.f, uint8_t mode = 0) {
@@ -920,7 +923,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        mirrorDisplayTest(argv[1]);vertexPolicyTest();placeholderTest();
+        mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);vertexPolicyTest();placeholderTest();
         sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
