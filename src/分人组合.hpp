@@ -429,7 +429,7 @@ struct Snapshot {
         active=loaded||!leases.empty();
         for(auto& b:blends)if(!b.owner.empty()){active=true;break;}
     }
-    void mix(U part,U ordinal,RowPose& pose,const RowSettings* edit,T now){
+    Row* mix(U part,U ordinal,RowPose& pose,const RowSettings* edit,T now){
         for(auto& r:rows)if(part==r.part&&ordinal==r.ordinal){
             // The first passive tick always runs the full transition. Later ticks
             // only publish weights that were or are present in this exact row.
@@ -451,7 +451,7 @@ struct Snapshot {
                     r.touched.push_back(i);
                     if(reuse)k.base=k.current=k.target=std::clamp(value,k.low,k.high);
                 }
-                if(reuse){r.passive=true;return;}
+                if(reuse){r.passive=true;return &r;}
             }
             for(U i=r.first;i<r.end;++i){
                 auto& k=keys[i];
@@ -483,8 +483,9 @@ struct Snapshot {
                 }
             }
             r.passive=passive;
-            return;
+            return &r;
         }
+        return nullptr;
     }
 };
 }

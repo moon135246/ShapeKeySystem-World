@@ -26,6 +26,7 @@ SafetyHook 使用发行版合并源码，Zydis 采用 4.1.0 合并源码。下�
 ## 表情方案和兼容设计
 
 - 感谢 [Dimcirui / ShapeKeySystem](https://github.com/Dimcirui/ShapeKeySystem) 的谛听（Dimcirui）、MK（MonkeySama）、Funnyguysmz、Kevin、Motoka、Moon。角色键名、别名与表情映射参考该项目的[角色方案](https://github.com/Dimcirui/ShapeKeySystem/tree/6fdef5b64a10440d44c252b371f9c9344ded4588/reframework/data/ShapeKeySystem/builtin)。世界版将适配关系整理为本地映射表，基于 MT Framework 的实际关节与姿态驱动。未附带 REFramework、上游 Lua 插件或角色模型。
+- 自适应表情修正参考了 [Dimcirui / ShapeKeySystem 1.32.0](https://github.com/Dimcirui/ShapeKeySystem/tree/v1.32.0) 的[眼睑配对和面部接触检测思路](https://github.com/Dimcirui/ShapeKeySystem/commit/7a61d95)。世界版通过 MOD3、MHWKEYS 和本地表情绑定独立实现，未引入上游原生代码或脚本。
 - 感谢 [Monkeysama / ArmorVariantManager](https://github.com/Monkeysama/ArmorVariantManager) 的全身预览与交互设计思路。世界版使用自己的预览窗口和渲染实现。
 - World Makeover（外观管理器）用于可选的 NPC 外观替换联动。它与差分管理器、World Plugin Hub、Stracker's Loader 均需按需另装。
 

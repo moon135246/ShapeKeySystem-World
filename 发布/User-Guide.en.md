@@ -66,6 +66,17 @@ These controls scale the automatic expression signals. Custom rules that read th
 
 **Returning to 1.0.9** The current plugin reads older profiles directly. It writes version 5 of `profiles.txt` only when you save a non-default value for one of the newer regions. Before downgrading, reset the new controls in every profile you changed and save each one, or restore your earlier `profiles.txt` backup.
 
+## Adaptive expression correction (development build)
+
+This feature is on by default in development builds. The published 1.2.1 package predates it. Even when two outfits share a profile, the plugin estimates how far each eyelid can move from the shape of the face and the current expression. It eases the blink near the point where the lids would cross. This limit still applies if you raise **Blink strength**.
+
+If lips overlap, teeth push through a lip, or brows sink into the face, the plugin can ease lip pressure, lip rolls, chin raise or brow movement. It allows teeth to show through an open mouth. It adjusts only automatic contributions and preserves the authored face, manual weights and keys controlled by another plugin. Each check needs compatible keys and identifiable geometry. You may still see clipping, especially if it is present at rest.
+
+To compare results, add either line to `nativePC/plugins/WorldShapeKeys/control.txt` using UTF-8 without a BOM. Keep your other settings. Both switches apply globally. Set a switch to `1` to enable it again. Remove these lines before going back to an older build.
+
+- `blink_correction 0` disables eyelid correction.
+- `contact_correction 0` disables lip, tooth and brow correction.
+
 ## Blink strength
 
 The plugin measures the upper and lower eyelids of each eye separately. For supported native faces, it recalibrates after you change the eye shape. This helps prevent partially closed eyes at rest and shallow blinks. Your character and save data need no changes. Gaze still follows eyeball rotation, with the same upward limit.

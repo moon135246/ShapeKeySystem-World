@@ -14,9 +14,36 @@
                     auto it=profile->rows.find(id);
                     auto edit=it==profile->rows.end()?nullptr:&it->second;
                     auto driven=resolvePose(input,edit,config,tongueWeight(input,edit,id),&m);
+                    auto& fit=row.correction;
+                    const bool automatic=input.mode=="auto"&&input.face&&m.relative&&edit;
+                    if(automatic)fit.prepare(m,edit,config,revision);
+                    auto finish=[&](combo::Snapshot* snapshot){
+                        auto mixed=snapshot?snapshot->mix(i,m.ordinal,driven,edit,tick):nullptr;
+                        if(!automatic||fit.plan.terms.empty())return;
+                        auto held=[&](uint32_t key){
+                            return mixed&&!snapshot->blends[mixed->first+key-1].owner.empty();
+                        };
+                        fit.adjust(m,driven,*edit,config,profile->blinkPercent()*.01f,held);
+                        for(auto c:fit.changes){
+                            if(mixed){
+                                auto& k=snapshot->keys[mixed->first+c.key-1];
+                                k.base=k.current=k.target=c.value;
+                            }
+                            if(!remote)input.corrected[id][m.keys[c.key].name]=c.value;
+                        }
+                    };
                     if(actor.combination.id){
                         auto& db=combo::service();std::lock_guard guard(db.lock);
-                        if(auto a=db.lookup(actor.combination))a->mix(i,m.ordinal,driven,edit,tick);
+                        finish(db.lookup(actor.combination));
+                    }else finish(nullptr);
+                    if(!remote&&automatic&&!row.correctionReported&&!fit.changes.empty()){
+                        row.correctionReported=true;
+                        auto& pfit=fit.plan;
+                        log("adaptive expression active slot="+std::to_string(i)+" mesh="+std::to_string(m.ordinal)+
+                            " lids="+std::to_string(pfit.lids[0].size())+"/"+std::to_string(pfit.lids[1].size())+
+                            " shared="+std::to_string(pfit.lids[2].size())+" lips="+std::to_string(pfit.seam.size())+
+                            " teeth="+std::to_string(pfit.surface[0].samples.size())+
+                            " brows="+std::to_string(pfit.surface[1].samples.size()+pfit.surface[2].samples.size()));
                     }
                     bool off=input.mode=="off"||(subject.nonPlayer()&&!input.face&&
                         !(actor.combination.id&&actor.mounted.noFaceInput&&row.equipmentChannel));

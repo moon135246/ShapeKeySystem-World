@@ -7,6 +7,7 @@
 #include "世界装备接口.hpp"
 #include "表情节拍.hpp"
 #include "自动信号.hpp"
+#include "自适应表情.hpp"
 #include "面板方案.hpp"
 #include "表情镜同步.hpp"
 #include "镜窗贴图.hpp"
@@ -33,6 +34,7 @@ template<class T> void put(Bytes& b, size_t at, T v) {
 }
 template<class T> void add(Bytes& b, T v) { put(b, b.size(), v); }
 #include "test_eyelids.inc"
+#include "test_adaptive.inc"
 #include "test_scene_exit.inc"
 #include "test_vertex.inc"
 #include "test_placeholder.inc"
@@ -986,7 +988,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
         mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);mirrorLightTest();vertexPolicyTest();placeholderTest();
-        sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
+        sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest();adaptiveTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();cadenceTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";

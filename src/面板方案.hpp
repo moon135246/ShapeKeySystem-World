@@ -164,6 +164,7 @@ struct InputPose {
     std::map<std::string,int> automatic; // Provenance for inherited control.txt signals only.
     FaceValues signals{};FaceMask available{};bool face{};
     std::array<float,2> blinkPeaks{};
+    std::map<RowId,Weights> corrected; // Display only, populated after leases and never saved.
     unsigned motion=UINT_MAX;float frame{};
     RowId previewRow{};float preview=0;std::set<RowId> previewRows;
 };

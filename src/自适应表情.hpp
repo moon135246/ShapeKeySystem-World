@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "面板方案.hpp"
+#include <numeric>
+
+// Geometry is in MOD3 local space (+Y up, +Z towards the viewer). All tolerances
+// use the measured excursion, so fitting needs neither a model ID nor a scale table.
+namespace sks::fit {
+using Index=uint32_t;
+using Points=std::vector<Vec3>;
+struct Pair {Index top,bottom;float travel;};
+struct Surface {
+    std::vector<Index> samples;
+    std::vector<std::array<Index,3>> faces;
+};
+enum Group {None,EyeL,EyeR,Shared,Seal,BrowL,BrowR,Groups};
+struct Binding {
+    Index key;
+    Group group;
+    bool operator==(const Binding&)const=default;
+};
+struct Layout {
+    std::vector<Binding> driven;
+    Index jaw{},brows[2]{};
+    bool operator==(const Layout&)const=default;
+};
+inline Layout identify(const Mesh& m,const RowSettings& row,const Control& config){
+    Layout found;
+    float best[3]{};
+    // Ask the actual bindings. A compound lid formula already subtracts the
+    // detail shapes. Its residual, never the original blink, is our input.
+    for(Index i=1;i<m.keys.size();i++){
+        auto& k=m.keys[i];auto it=row.bindings.find(k.name);
+        if(it==row.bindings.end()||it->second<0||row.suppressed.contains(k.name)||k.parent==i)continue;
+        int ch=it->second;
+        auto responds=[&](int axis){
+            if(ch<catalog::ruleBase)return ch==axis?1.f:0.f;
+            if(size_t(ch-catalog::ruleBase)>=std::size(catalog::rules))return 0.f;
+            FaceValues v{};v[axis]=1;
+            return catalog::formulaValue(catalog::rules[ch-catalog::ruleBase].formula,v);
+        };
+        auto seed=[&](Index& dst,int j,float value){
+            if(value>best[j]&&!k.rows.empty()){best[j]=value;dst=i;}
+        };
+        seed(found.jaw,0,std::max(responds(A),responds(Open)));
+        const bool left=responds(BlinkL)||responds(ShutL),right=responds(BlinkR)||responds(ShutR);
+        Group group=None;
+        if(left||right)group=left&&right?Shared:left?EyeL:EyeR;
+        else if(responds(PressL)||responds(PressR)||responds(RollTopL)||responds(RollTopR)||
+                responds(RollBottomL)||responds(RollBottomR)||responds(ChinUp))group=Seal;
+        else{
+            for(int s=0;s<2;s++){
+                float down=responds(BrowDownL+s);
+                seed(found.brows[s],1+s,down);
+                if(down||responds(BringL+s))group=s?BrowR:BrowL;
+            }
+        }
+        if(group==None||std::any_of(config.signals.begin(),config.signals.end(),[&](auto& b){
+            return b.name==k.name||int(b.channel)==ch;
+        }))continue;
+        found.driven.push_back({i,group});
+    }
+    return found;
+}
+inline float dist2(float x,float y){return x*x+y*y;}
+inline void add(Vec3& a,const Vec3& b,float weight){
+    for(int j=0;j<3;++j)a[j]+=b[j]*weight;
+}
+inline bool valid(Vec3 p){
+    for(float x:p)if(!std::isfinite(x)||std::abs(x)>1.e5f)return false;
+    return true;
+}
+struct Motion {Index vertex;Vec3 offset;};
+struct Term {Index key;Group group;std::vector<Motion> moves;};
+struct Plan {
+    std::array<std::vector<Pair>,3> lids;
+    std::vector<Pair> seam;
+    std::array<Surface,3> surface; // teeth and the two brows
+    Points rest;
+    std::vector<Term> terms;
+    float unit{};
+};
+struct Builder {
+    const Mesh& mesh;
+    Points base;
+    explicit Builder(const Mesh& m):mesh(m),base(m.count){
+        for(Index i=0;i<m.count;i++)memcpy(base[i].data(),m.neutral.data()+size_t(i)*m.stride,12);
+    }
+    // MHWKEYS stores basis-relative deltas. Both operands use the child's mask.
+    template<class F>void offsets(Index id,F emit)const{
+        auto& k=mesh.keys[id];auto& a=k.rows;auto& b=mesh.keys[k.parent].rows;
+        size_t i=0,j=0;
+        while(i<a.size()||j<b.size()){
+            auto v=std::min(i<a.size()?a[i].index:UINT_MAX,j<b.size()?b[j].index:UINT_MAX);
+            Vec3 x{};
+            if(i<a.size()&&a[i].index==v)x=a[i++].v;
+            if(j<b.size()&&b[j].index==v)add(x,b[j++].v,-1);
+            if(k.mask>=0)for(float& f:x)f*=mesh.masks[k.mask][v];
+            emit(v,x);
+        }
+    }
+    Points motion(Index id)const{
+        Points out(mesh.count);offsets(id,[&](Index v,Vec3 d){out[v]=d;});return out;
+    }
+    // One representative per strip, chosen at the authored closed pose.
+    // Match both directions of travel. A nearly stationary lower lid is
+    // allowed only when several strips corroborate the same closing edge.
+    std::vector<Pair> eyelid(Index id)const{
+        auto d=motion(id);float peak=0;
+        for(auto v:d){if(!valid(v))return {};peak=std::max(peak,-v[1]);}
+        if(peak<1.e-5f)return {};
+        std::vector<Index> high,low;
+        Points end=base;
+        for(Index i=0;i<mesh.count;i++){
+            add(end[i],d[i],1);
+            if(d[i][1]<-.52f*peak)high.push_back(i);
+            if(d[i][1]>.012f*peak)low.push_back(i);
+        }
+        if(high.size()<6||low.size()<5||high.size()*low.size()>2000000)return {};
+        std::sort(high.begin(),high.end(),[&](auto a,auto b){return end[a][0]<end[b][0];});
+        size_t edge=high.size()/24;
+        float x=end[high[edge]][0],width=end[high[high.size()-1-edge]][0]-x;
+        if(width<peak*.4f||width>peak*16)return {};
+        constexpr int n=16;
+        Pair pairs[n]{};float scores[n]{};
+        for(auto a:high){
+            float t=(end[a][0]-x)/width;
+            if(t<0||t>1)continue;
+            int bin=std::min(n-1,int(t*n));
+            for(auto b:low){
+                float travel=d[b][1]-d[a][1];
+                float gap=(end[a][1]-end[b][1])/travel;
+                if(gap<-.008f||gap>.25f)continue;
+                float r=dist2(end[a][0]-end[b][0],end[a][2]-end[b][2])/(travel*travel);
+                float score=r+.35f*dist2(gap-.035f,0);
+                if(score>.0324f||(pairs[bin].travel&&scores[bin]<=score))continue;
+                scores[bin]=score;pairs[bin]={a,b,travel};
+            }
+        }
+        std::vector<Pair> result;
+        for(auto p:pairs)if(p.travel)result.push_back(p);
+        if(result.size()<5||end[result.back().top][0]-end[result.front().top][0]<.32f*width)return {};
+        return result;
+    }
+    // Find a single connected skin patch whose two margins separate on opening.
+    // This excludes the tongue and the two detached dental arches.
+    void contacts(Plan& plan,const Layout& layout)const{
+        auto& indices=mesh.triangles;
+        if(!layout.jaw||indices.empty()||indices.size()%3)return;
+        auto d=motion(layout.jaw);
+        std::vector<Index> component(mesh.count);
+        std::iota(component.begin(),component.end(),0u);
+        auto root=[&](Index i){
+            while(component[i]!=i){component[i]=component[component[i]];i=component[i];}
+            return i;
+        };
+        for(size_t i=0;i<indices.size();i+=3){
+            Index a=root(indices[i]);
+            for(int c=1;c<3;c++)component[root(indices[i+c])]=a;
+        }
+        float up=0,down=0;
+        for(auto v:d){if(!valid(v))return;up=std::max(up,v[1]);down=std::max(down,-v[1]);}
+        if(std::min(up,down)<1.e-5f)return;
+        std::vector<std::array<int,2>> counts(mesh.count);
+        for(Index i=0;i<mesh.count;i++){
+            auto& c=counts[component[i]=root(i)];
+            c[0]+=d[i][1]>.22f*up;c[1]+=d[i][1]<-.22f*down;
+        }
+        Index skin=0;int support=0;
+        for(Index i=0;i<mesh.count;i++){
+            int n=std::min(counts[i][0],counts[i][1]);
+            if(n>support){support=n;skin=i;}
+        }
+        if(support<6)return;
+        std::vector<Index> hi,lo;
+        for(Index i=0;i<mesh.count;i++)if(component[i]==skin){
+            if(d[i][1]>.22f*up)hi.push_back(i);
+            if(d[i][1]<-.22f*down)lo.push_back(i);
+        }
+        if(hi.size()*lo.size()>2000000)return;
+        std::vector<Pair> candidates;
+        float left=FLT_MAX,right=-FLT_MAX;
+        for(auto a:hi){
+            float best=.012f;Pair picked{};
+            for(auto b:lo){
+                float travel=d[a][1]-d[b][1],gap=base[a][1]-base[b][1];
+                if(gap<-.03f*travel||gap>.09f*travel)continue;
+                float score=(dist2(base[a][0]-base[b][0],base[a][2]-base[b][2])+gap*gap)/(travel*travel);
+                if(score<best){best=score;picked={a,b,travel};}
+            }
+            if(!picked.travel)continue;
+            candidates.push_back(picked);
+            left=std::min(left,base[a][0]);right=std::max(right,base[a][0]);
+        }
+        if(right-left<up*.8f||candidates.size()<5)return;
+        Pair strip[15]{};
+        for(auto p:candidates){
+            auto& front=strip[std::clamp(int(14*(base[p.top][0]-left)/(right-left)+.5f),0,14)];
+            if(!front.travel||base[front.top][2]<base[p.top][2])front=p;
+        }
+        for(auto p:strip)if(p.travel){
+            plan.seam.push_back(p);plan.unit=std::max(plan.unit,p.travel);
+        }
+        if(plan.seam.size()<5){plan.seam.clear();return;}
+        // Locate independent moving geometry by its displacement, never by
+        // material name. Markers are read only, even if they are muted.
+        auto probes=[&](int region,Index id,int arch){
+            if(!id)return;
+            auto transform=motion(id);
+            std::vector<Index> pool;
+            float x0=FLT_MAX,x1=-FLT_MAX,y0=FLT_MAX,y1=-FLT_MAX,z=-FLT_MAX;
+            for(Index i=0;i<mesh.count;i++){
+                auto v=transform[i];if(!valid(v))return;
+                if(component[i]==skin||morph::dot(v,v)<.0001f*plan.unit*plan.unit)continue;
+                if(region&&v[1]>=-.01f*plan.unit)continue;
+                if(arch&&d[i][1]*arch<=.01f*plan.unit)continue;
+                auto [x,y,depth]=base[i];pool.push_back(i);
+                x0=std::min(x0,x);x1=std::max(x1,x);y0=std::min(y0,y);y1=std::max(y1,y);z=std::max(z,depth);
+            }
+            if(pool.size()<5||pool.size()>4096||x1-x0<.12f*plan.unit||x1-x0>12*plan.unit)return;
+            const int columns=region?16:8,rows=region?3:2;
+            int chosen[48];std::fill_n(chosen,48,-1);
+            for(auto i:pool){
+                auto [x,y,depth]=base[i];
+                if(!region&&depth<z-.18f*(x1-x0))continue;
+                int col=std::clamp(int(columns*(x-x0)/(x1-x0)),0,columns-1);
+                int row=y1>y0?std::clamp(int(rows*(y-y0)/(y1-y0)),0,rows-1):0;
+                int& best=chosen[col+row*columns];
+                if(best<0||(region?y<base[best][1]:depth>base[best][2]))best=int(i);
+            }
+            auto& s=plan.surface[region];
+            for(int i:chosen)if(i>=0)s.samples.push_back(Index(i));
+        };
+        Index upper=0,lower=0,width=0;
+        for(Index i=1;i<mesh.keys.size();i++){
+            auto& name=mesh.keys[i].name;
+            auto key=catalog::fold(std::string_view(name).substr(name.rfind('.')+1));
+            if(key==L"toothtoppositionup"||key==L"toothupperback"||key.starts_with(L"toothuppermoveback"))upper=i;
+            if(key==L"toothunderpositiondown"||key==L"toothlowerback"||key.starts_with(L"toothundermoveback"))lower=i;
+            if(key==L"toothnarrow")width=i;
+        }
+        probes(0,upper?upper:width,upper?0:1);probes(0,lower?lower:width,lower?0:-1);
+        for(int s=0;s<2;s++)probes(1+s,layout.brows[s],0);
+        for(auto& s:plan.surface){
+            if(s.samples.size()<3){s={};continue;}
+            Vec3 a=base[s.samples[0]],b=a;
+            for(auto v:s.samples)for(int k=0;k<3;k++){a[k]=std::min(a[k],base[v][k]);b[k]=std::max(b[k],base[v][k]);}
+            const float pad=plan.unit*1.15f;
+            for(size_t j=0;j<indices.size();j+=3){
+                if(component[indices[j]]!=skin)continue;
+                std::array<Index,3> face={indices[j],indices[j+1],indices[j+2]};
+                auto inBounds=[&](Index v){
+                    auto& p=base[v];return p[0]>=a[0]-pad&&p[0]<=b[0]+pad&&p[1]>=a[1]-pad&&p[1]<=b[1]+pad&&p[2]>=a[2]-pad;
+                };
+                if(std::any_of(face.begin(),face.end(),inBounds))s.faces.push_back(face);
+            }
+            if(s.faces.empty()||s.faces.size()>2400)s={};
+        }
+    }
+    Plan build(const Layout& layout)const{
+        Plan p;
+        if(!std::all_of(base.begin(),base.end(),valid)||mesh.keys.size()>4096)return {};
+        size_t work=0;
+        for(auto& k:mesh.keys)if((work+=k.rows.size()+mesh.keys[k.parent].rows.size())>5000000)return {};
+        int count[Groups]{};
+        for(auto b:layout.driven)count[b.group]++;
+        for(auto [id,g]:layout.driven)if(g>=EyeL&&g<=Shared&&count[g]==1){
+            if(g==Shared&&(count[EyeL]||count[EyeR]))continue;
+            p.lids[g-EyeL]=eyelid(id);
+        }
+        if(count[Seal]||count[BrowL]||count[BrowR])contacts(p,layout);
+        // Retain just the points referenced by an accepted test. No model or
+        // graphics pointers are kept in the solver.
+        std::vector<Index> map(mesh.count,UINT_MAX);
+        auto pack=[&](Index& id){
+            if(map[id]==UINT_MAX){map[id]=Index(p.rest.size());p.rest.push_back(base[id]);}
+            id=map[id];
+        };
+        auto pairs=[&](auto& list){for(auto& pair:list){pack(pair.top);pack(pair.bottom);}};
+        for(auto& list:p.lids)pairs(list);
+        pairs(p.seam);
+        for(auto& s:p.surface){
+            for(auto& v:s.samples)pack(v);
+            for(auto& tri:s.faces)for(auto& v:tri)pack(v);
+        }
+        if(p.rest.empty()||p.rest.size()>6000)return {};
+        size_t moves=0;
+        for(Index i=1;i<mesh.keys.size();i++){
+            Term t{i,None,{}};
+            for(auto b:layout.driven)if(i==b.key)t.group=b.group;
+            offsets(i,[&](Index v,Vec3 delta){
+                if(map[v]!=UINT_MAX&&delta!=Vec3{})t.moves.push_back({map[v],delta});
+            });
+            if(t.moves.empty())continue;
+            if((moves+=t.moves.size())>450000)return {};
+            p.terms.push_back(std::move(t));
+        }
+        return p;
+    }
+};
+// Positive clearance means outside for a brow, inside for a tooth. A hole
+// between the lips has no projected skin and is allowed to show the teeth.
+inline float clearance(const Surface& surface,const Points& points,Index sample,bool tooth){
+    auto [x,y,z]=points[sample];float front=-INFINITY;
+    for(auto [i,j,k]:surface.faces){
+        auto& a=points[i];auto& b=points[j];auto& c=points[k];
+        if(x<std::min({a[0],b[0],c[0]})||x>std::max({a[0],b[0],c[0]})||
+           y<std::min({a[1],b[1],c[1]})||y>std::max({a[1],b[1],c[1]}))continue;
+        const float bx=b[0]-a[0],by=b[1]-a[1],cx=c[0]-a[0],cy=c[1]-a[1];
+        const float area=bx*cy-by*cx;
+        if(area<=1.e-10f)continue;
+        const float u=((x-a[0])*cy-(y-a[1])*cx)/area;
+        const float v=((y-a[1])*bx-(x-a[0])*by)/area;
+        if(u>=0&&v>=0&&u+v<=1)front=std::max(front,a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]));
+    }
+    return std::isfinite(front)?(tooth?front-z:z-front):INFINITY;
+}
+// Batch the common no-contact check. Each skin triangle is bounded once,
+// even when the mesh has many samples on its dental arches.
+inline size_t intersections(const Surface& s,const Points& points,bool tooth,float tolerance,
+                            std::array<Index,48>& hits){
+    std::array<float,48> front;front.fill(-INFINITY);
+    if(s.samples.size()>front.size())return 0;
+    float left=FLT_MAX,right=-FLT_MAX,bottom=FLT_MAX,top=-FLT_MAX;
+    for(auto id:s.samples){
+        auto [x,y,z]=points[id];left=std::min(left,x);right=std::max(right,x);
+        bottom=std::min(bottom,y);top=std::max(top,y);
+    }
+    for(auto [i,j,k]:s.faces){
+        auto& a=points[i];auto& b=points[j];auto& c=points[k];
+        float x0=std::min({a[0],b[0],c[0]}),x1=std::max({a[0],b[0],c[0]});
+        if(x0>right||x1<left)continue;
+        float y0=std::min({a[1],b[1],c[1]}),y1=std::max({a[1],b[1],c[1]});
+        if(y0>top||y1<bottom)continue;
+        float bx=b[0]-a[0],by=b[1]-a[1],cx=c[0]-a[0],cy=c[1]-a[1];
+        float area=bx*cy-by*cx;
+        if(area<=1.e-10f)continue;
+        for(size_t v=0;v<s.samples.size();v++){
+            auto& q=points[s.samples[v]];
+            if(q[0]<x0||q[0]>x1||q[1]<y0||q[1]>y1)continue;
+            float u=((q[0]-a[0])*cy-(q[1]-a[1])*cx)/area;
+            float w=((q[1]-a[1])*bx-(q[0]-a[0])*by)/area;
+            if(u>=0&&w>=0&&u+w<=1)front[v]=std::max(front[v],a[2]+u*(b[2]-a[2])+w*(c[2]-a[2]));
+        }
+    }
+    size_t n=0;
+    for(size_t i=0;i<s.samples.size();i++)if(std::isfinite(front[i])){
+        Index id=s.samples[i];float depth=points[id][2]-front[i];
+        if((tooth?depth:-depth)>tolerance)hits[n++]=id;
+    }
+    return n;
+}
+inline float closureLimit(const std::vector<Pair>& pairs,const Points& current,float value){
+    if(pairs.empty()||pairs.size()>16)return 1;
+    // A global average misses a short corner. Use a lower quantile, ignoring
+    // isolated mismatches from eyelashes. Never increase the authored stroke.
+    std::array<float,16> limits{};
+    size_t n=0;float total=0,weight=0;
+    for(auto p:pairs){
+        float gap=current[p.top][1]-current[p.bottom][1];
+        float ratio=value+gap/p.travel;
+        limits[n++]=ratio;
+        total+=ratio*p.travel*p.travel;weight+=p.travel*p.travel;
+    }
+    std::sort(limits.begin(),limits.begin()+n);
+    return std::clamp(std::min(total/weight,limits[n/5]),0.f,1.f);
+}
+inline float soften(float amount,float cap,float full){
+    if(cap>=full||amount<=0)return amount;
+    if(amount>=full||cap<=0)return cap;
+    // Tangent to the identity below the knee, reaching the new endpoint at full input.
+    float knee=cap*.68f;
+    if(amount<=knee)return amount;
+    float t=(amount-knee)/(full-knee);
+    return knee+(amount-knee)/(1+t*(full-cap)/(cap-knee));
+}
+struct Change {Index key;float value;};
+struct State {
+    uint64_t revision=UINT64_MAX;
+    Layout layout;
+    Plan plan;
+    Points pose,delta,trial;
+    std::vector<float> weights,contribution;
+    std::vector<Change> changes;
+    float lastGain=-1;
+    void prepare(const Mesh& m,const RowSettings* row,const Control& cfg,uint64_t rev){
+        if(rev==revision)return;
+        Layout next;
+        if(row&&m.relative&&m.count>=10&&!row->bindings.empty()&&(cfg.fitBlink||cfg.fitContact)){
+            next=identify(m,*row,cfg);
+            std::erase_if(next.driven,[&](auto b){return b.group<=Shared?!cfg.fitBlink:!cfg.fitContact;});
+        }
+        if(layout!=next){
+            Plan fresh;
+            if(!next.driven.empty()&&next.driven.size()<=32)fresh=Builder(m).build(next);
+            layout=std::move(next);plan=std::move(fresh);
+            weights.resize(plan.terms.size());contribution.resize(weights.size());
+            delta.resize(plan.rest.size());trial.resize(delta.size());lastGain=-1;
+        }
+        revision=rev;
+    }
+    void atScale(float factor){
+        for(size_t i=0;i<pose.size();i++){trial[i]=pose[i];add(trial[i],delta[i],factor-1);}
+    }
+    float contact(Group g){
+        float scale=1;
+        if(g==Seal)for(auto p:plan.seam){
+            auto a=p.top,b=p.bottom;
+            float overlap=pose[b][1]-pose[a][1],loss=delta[b][1]-delta[a][1];
+            if(overlap<.0015f*p.travel||loss<=0)continue;
+            float back=std::min(1.f,overlap/loss);
+            auto diff=[&](int c){return pose[a][c]-pose[b][c]-back*(delta[a][c]-delta[b][c]);};
+            if(dist2(diff(0),diff(2))<.04f*p.travel*p.travel)scale=std::min(scale,1-back);
+        }
+        auto& region=plan.surface[g-Seal];
+        if(!scale||region.samples.empty())return scale;
+        // Only constrain a newly crossed, covered surface. Ignore a pre-existing
+        // sculpt intersection and naturally exposed teeth in the mouth opening.
+        std::array<Index,48> hits{};
+        if(scale<1)atScale(scale);
+        const float tolerance=plan.unit*.0025f;
+        size_t n=intersections(region,scale<1?trial:pose,g==Seal,tolerance,hits);
+        if(!n)return scale;
+        atScale(0);
+        size_t kept=0;
+        std::array<float,48> margin{};
+        for(size_t i=0;i<n;i++){
+            float d=clearance(region,trial,hits[i],g==Seal);
+            if(std::isfinite(d)&&d>=-tolerance){
+                // Use the same tolerance as the hit test. A near-flush sample
+                // can start just below zero. Do not deepen it or request a
+                // clearance that would require changing the sculpt itself.
+                float depth=-clearance(region,pose,hits[i],g==Seal);
+                margin[kept]=d<0?d:std::min({d*.3f,plan.unit*.01f,std::max(0.f,depth)*.3f});
+                hits[kept++]=hits[i];
+            }
+        }
+        if(!kept)return scale;
+        float lo=0,hi=scale;
+        for(int step=0;step<7;step++){
+            float mid=(lo+hi)*.5f;atScale(mid);
+            bool safe=true;
+            for(size_t i=0;i<kept;i++)if(clearance(region,trial,hits[i],g==Seal)<margin[i]){safe=false;break;}
+            (safe?lo:hi)=mid;
+        }
+        return lo;
+    }
+    void solve(const Mesh& m,float gain){
+        changes.clear();
+        if(std::none_of(contribution.begin(),contribution.end(),[](float x){return x>0;}))return;
+        pose=plan.rest;
+        bool active[Groups]{};
+        for(size_t j=0;j<weights.size();j++){
+            auto& t=plan.terms[j];
+            if(contribution[j]>0)active[t.group]=true;
+            if(weights[j])for(auto& d:t.moves)add(pose[d.vertex],d.offset,weights[j]);
+        }
+        if(!std::all_of(pose.begin(),pose.end(),valid))return;
+        for(int g=EyeL;g<Groups;g++)if(active[g]){
+            float factor=1;
+            Index only=0;
+            if(g<=Shared){
+                auto& pairs=plan.lids[g-EyeL];if(pairs.empty())continue;
+                for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0){
+                    float rest=weights[j]-contribution[j];
+                    float room=std::max(0.f,closureLimit(pairs,pose,weights[j])-rest);
+                    float full=(std::min(1.f,m.keys[plan.terms[j].key].high)-rest)*std::min(gain,1.f);
+                    factor=soften(contribution[j],room,std::max(full,contribution[j]))/contribution[j];
+                }
+            }else{
+                if(plan.surface[g-Seal].samples.empty()&&(g!=Seal||plan.seam.empty()))continue;
+                std::fill(delta.begin(),delta.end(),Vec3{});
+                for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0)
+                    for(auto& d:plan.terms[j].moves)add(delta[d.vertex],d.offset,contribution[j]);
+                factor=contact(Group(g));
+                // Prefer reducing vertical travel alone when it also clears
+                // the whole brow. Keep the expression's angle if possible.
+                if(g!=Seal&&factor<1){
+                    Index primary=layout.brows[g-BrowL];
+                    size_t down=weights.size();bool other=false;
+                    for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0){
+                        if(plan.terms[j].key==primary)down=j;else other=true;
+                    }
+                    if(down<weights.size()&&other){
+                        std::fill(delta.begin(),delta.end(),Vec3{});
+                        for(auto& d:plan.terms[down].moves)add(delta[d.vertex],d.offset,contribution[down]);
+                        float candidate=contact(Group(g));
+                        if(candidate<1){
+                            atScale(candidate);
+                            std::array<Index,48> hits;
+                            if(!intersections(plan.surface[g-Seal],trial,false,plan.unit*.0025f,hits)){
+                                factor=candidate;only=primary;
+                            }
+                        }
+                    }
+                }
+            }
+            if(!(factor>=0&&factor<.99999f))continue;
+            for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0){
+                if(only&&plan.terms[j].key!=only)continue;
+                float remove=contribution[j]*(1-factor);
+                changes.push_back({plan.terms[j].key,weights[j]-remove});
+                for(auto& d:plan.terms[j].moves)add(pose[d.vertex],d.offset,-remove);
+            }
+        }
+    }
+    // Caller supplies the already resolved, per-instance lease state. Never
+    // feed corrections into native signals, presets, saved keys or smoothing.
+    template<class Held>void adjust(const Mesh& m,RowPose& out,const RowSettings& row,
+                                    const Control& cfg,float gain,Held held){
+        if(plan.terms.empty())return;
+        bool dirty=lastGain!=gain;
+        for(size_t j=0;j<weights.size();j++){
+            const auto& term=plan.terms[j];
+            auto id=term.key;auto g=term.group;
+            auto& k=m.keys[id];
+            float value=effectiveWeight(k,out.weights,&out.enabled),amount=0;
+            if(g!=None&&value>0&&out.weights.contains(k.name)&&!cfg.manual.contains(k.name)&&
+               !row.manual.contains(k.name)&&!row.following.contains(k.name)&&!held(id))
+                amount=std::max(0.f,value-std::max(0.f,initialWeight(k)));
+            if(value!=weights[j]||amount!=contribution[j])dirty=true;
+            weights[j]=value;contribution[j]=amount;
+        }
+        if(dirty){solve(m,gain);lastGain=gain;}
+        for(auto c:changes)out.weights.at(m.keys[c.key].name)=c.value;
+    }
+};
+}

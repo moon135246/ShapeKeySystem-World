@@ -1,0 +1,132 @@
+// A small calibration mesh with no character, material or catalogue names.
+void adaptiveTest(){
+    Mesh m{};m.count=32;m.stride=12;m.relative=true;m.neutral.resize(m.count*m.stride);
+    m.keys.resize(5);
+    for(auto& key:m.keys){key.high=1;key.mask=-1;}
+    m.keys[1].name="closure";m.keys[2].name="sculpt";m.keys[3].name="parent";m.keys[4].name="other";
+    m.keys[2].parent=3;m.keys[2].mask=0;
+    m.masks.emplace_back(m.count,.5f);
+    for(uint32_t i=0;i<16;i++){
+        const float x=float(i)*.2f;
+        put(m.neutral,12*i,Vec3{x,1,0});put(m.neutral,12*(16+i),Vec3{x,0,0});
+        m.keys[1].rows.push_back({i,{0,-.8f,0}});
+        m.keys[2].rows.push_back({i,{0,-1,0}});
+        m.keys[3].rows.push_back({i,{0,-.2f,0}});
+        m.keys[4].rows.push_back({i,{0,-.1f,0}});
+    }
+    for(uint32_t i=16;i<32;i++)m.keys[1].rows.push_back({i,{0,.2f,0}});
+    m.keys[2].value=.75f;
+    RowSettings row;row.bindings["closure"]=BlinkL;
+    Control cfg;fit::State local,peer;InputPose in;
+    in.mode="auto";in.face=true;in.available.set();
+    auto run=[&](fit::State& state,float input,uint64_t rev,bool owned=false,float gain=1.f){
+        in.signals[BlinkL]=input;
+        RowPose result=resolvePose(in,&row,cfg,0,&m);
+        state.prepare(m,&row,cfg,rev);
+        state.adjust(m,result,row,cfg,gain,[&](uint32_t k){return owned&&k==1;});
+        return result;
+    };
+    auto value=[](const RowPose& p){return p.weights.at("closure");};
+    auto close=[](float a,float b){return std::abs(a-b)<.0001f;};
+    auto full=run(local,1,1);
+    check(close(value(full),.7f)&&local.plan.lids[0].size()>=5,"sculpted blink, parent and mask");
+    auto v=evaluate(m,full.weights,0,&full.enabled);
+    check(close(at<float>(v,4),at<float>(v,16*12+4)),"actual closed seam");
+    check(value(run(local,.1f,1))==.1f&&value(run(local,.55f,1,false,.55f))==.55f,"weak gain");
+    float last=0;
+    for(int i=0;i<=100;i++){
+        float a=i/100.f,b=value(run(local,a,1));
+        check(b>=last&&b<=a+.00001f&&b<=.70001f,"blink monotonicity");last=b;
+    }
+    check(value(run(local,1,1,true))==1&&close(value(run(local,1,1)),.7f),"lease and release");
+    row.manual["sculpt"]=0;check(value(run(peer,1,2))==1,"independent actor");
+    row.manual.clear();row.following["other"]=1;
+    check(close(value(run(local,1,2)),.6f),"manual geometry");
+    row.following["closure"]=1;check(value(run(local,1,3))==1,"master");
+    row.following.clear();row.manual["closure"]=0;check(value(run(local,1,4))==0,"manual zero");
+    row.manual.clear();m.keys[1].value=.25f;
+    check(close(value(run(local,0,5)),.25f)&&close(value(run(local,1,5)),.7f),"blink rest");
+    cfg.manual["closure"]=1;check(value(run(local,1,6))==1,"control override");
+    cfg.manual.clear();cfg.signals.push_back({BlinkL,0,1,"closure"});check(value(run(local,1,7))==1,"explicit range");
+    cfg.signals.clear();row.bindings["closure"]=catalog::ruleBase+catalog::lookup("arkit","eyeBlinkLeft");
+    check(close(value(run(local,1,8)),.7f),"formula");
+    std::istringstream flags("blink_correction 0\ncontact_correction 1\n");
+    cfg=parseControl(flags);check(cfg.fitContact&&value(run(local,1,9))==1,"independent switches");
+    row.suppressed.insert("closure");cfg={};check(run(local,1,10).weights.empty(),"suppressed");
+    row.suppressed.clear();row.bindings["closure"]=-1;check(run(local,1,11).weights.empty(),"unbound");
+    // Direct depth fixture. Face at z=0, a tooth behind it and an eyebrow in front.
+    fit::State s;s.plan.unit=1;
+    s.pose={{0,-.1f,0},{0,.1f,0},{-1,-1,0},{1,-1,0},{0,1,0},{0,0,.1f},{0,0,-.1f}};
+    s.delta.resize(s.pose.size());s.trial.resize(s.pose.size());
+    s.plan.seam.push_back({0,1,1});
+    s.delta[0][1]=-.3f;s.delta[1][1]=.1f;
+    check(close(s.contact(fit::Seal),.5f),"lip crossing");
+    s.pose[0][0]=1;check(s.contact(fit::Seal)==1,"separate lips");
+    auto& teeth=s.plan.surface[0];teeth.samples={5};teeth.faces={{2,3,4}};
+    auto& brow=s.plan.surface[1];brow.samples={6};brow.faces=teeth.faces;
+    s.delta[5][2]=.3f;s.delta[6][2]=-.3f;
+    for(auto g:{fit::Seal,fit::BrowL}){
+        float scale=s.contact(g);check(scale>.59f&&scale<.67f,"depth contact");
+    }
+    s.delta[5][2]=.099f;check(s.contact(fit::Seal)<.01f,"near-flush tooth stays within tolerance");
+    s.delta[5][2]=.05f;check(s.contact(fit::Seal)==1,"preexisting contact");
+    s.pose[5][0]=2;s.delta[5][2]=.3f;check(s.contact(fit::Seal)==1,"visible teeth");
+    check(s.contact(fit::BrowR)==1,"independent brows");
+    // Build a connected strip that opens into a mouth and a detached arch.
+    // Both tests use the same production binding/packing/solver pipeline.
+    Mesh face{};face.relative=true;face.count=40;face.stride=12;
+    face.neutral.resize(face.count*12);face.keys.resize(5);
+    for(auto& k:face.keys){k.mask=-1;k.high=1;}
+    face.keys[1].name="Open";face.keys[2].name="Press";
+    face.keys[3].name="tooth_upper_back";face.keys[4].name="Roll";
+    for(uint32_t i=0;i<8;i++){
+        float x=(float(i)-3.5f)*.25f;
+        for(uint32_t y=0;y<4;y++)put(face.neutral,12*(8*y+i),Vec3{x,std::array{-.6f,-.02f,.02f,.6f}[y],0});
+        put(face.neutral,12*(32+i),Vec3{x*.75f,.22f,-.1f});
+        face.keys[1].rows.push_back({8+i,{0,-.5f,0}});
+        face.keys[2].rows.push_back({8+i,{0,.10f,0}});
+        face.keys[3].rows.push_back({32+i,{0,0,-.2f}});
+        face.keys[4].rows.push_back({32+i,{0,0,.2f}});
+    }
+    for(uint32_t i=0;i<8;i++)face.keys[1].rows.push_back({16+i,{0,.5f,0}});
+    for(uint16_t y=0;y<3;y++)for(uint16_t i=0;i<7;i++){
+        uint16_t a=uint16_t(8*y+i),b=uint16_t(a+1),c=uint16_t(a+8),d=uint16_t(c+1);
+        if(y!=1||!i)face.triangles.insert(face.triangles.end(),{a,b,c,c,b,d});
+    }
+    RowSettings faceRow;faceRow.bindings={{"Open",Open},{"Press",PressL},{"Roll",RollTopR}};
+    fit::State tracked;
+    auto contactTest=[&](float jaw,float press,float roll){
+        in.signals[Open]=jaw;in.signals[PressL]=press;in.signals[RollTopR]=roll;
+        auto pose=resolvePose(in,&faceRow,cfg,0,&face);
+        tracked.prepare(face,&faceRow,cfg,1);
+        tracked.adjust(face,pose,faceRow,cfg,1,[](uint32_t){return false;});
+        check(pose.weights.at("Open")==jaw,"do not reduce jaw");
+        return pose.weights;
+    };
+    check(close(contactTest(0,1,0).at("Press"),.4f),"fitted lip");
+    check(contactTest(.4f,1,0).at("Press")==1,"keep safe talking");
+    float tooth=contactTest(0,0,1).at("Roll");
+    check(tooth>.40f&&tooth<=.50f,"fitted arch");
+    faceRow.manual["Roll"]=1;
+    check(contactTest(0,0,1).at("Roll")==1,"manual arch");
+    // Probe every shipped profile using the same real binding functions.
+    size_t closures=0,jaws=0,brows=0,seals=0;
+    for(auto& t:catalog::templates){
+        Mesh probe{};probe.relative=true;probe.keys.resize(t.count+1);RowSettings profile;
+        for(int i=0;i<t.count;i++){
+            auto& key=probe.keys[i+1];key.name=catalog::rules[t.first+i].name;
+            key.rows.push_back({0,{0,1,0}});profile.bindings[key.name]=catalog::source(t.first+i);
+        }
+        auto layout=fit::identify(probe,profile,{});
+        bool blink=false,seal=false,browActive=false;
+        for(auto binding:layout.driven){
+            blink|=binding.group<=fit::Shared;seal|=binding.group==fit::Seal;
+            browActive|=binding.group==fit::BrowL||binding.group==fit::BrowR;
+        }
+        closures+=blink;seals+=seal;jaws+=layout.jaw!=0;brows+=browActive;
+    }
+    std::cout<<"Binding candidates from "<<std::size(catalog::templates)<<" profiles: blink="<<closures
+             <<" open="<<jaws<<" seal="<<seals<<" brow="<<brows<<"\n";
+    check(closures==std::size(catalog::templates)&&jaws==std::size(catalog::templates)&&brows==std::size(catalog::templates)&&seals>=8,"profile binding coverage");
+    std::cout<<"PASS adaptive expression geometry, ownership, 101 blink steps, lips, teeth and brows\n";
+}

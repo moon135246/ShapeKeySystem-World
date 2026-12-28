@@ -53,6 +53,7 @@ struct Mesh {
     uint32_t ordinal{}, count{}, stride{}, lod{}, sub{}, first{}, indices{}; int32_t base{};
     bool relative{}; float time{}; Bytes neutral; std::vector<std::vector<float>> masks; std::vector<Key> keys;
     uint8_t normalMode{};
+    std::vector<uint16_t> triangles; // Local indices for optional expression contact fitting.
 };
 struct Model {std::vector<Mesh> meshes;};
 // A v237 mesh is named for display by the material it references. Missing optional
@@ -128,6 +129,10 @@ inline Model decodeModel(std::span<const uint8_t> b,bool maskedNpc=false) {
         const auto start=vb+at<uint32_t>(row,20)+(uint64_t(m.sub)+m.base)*m.stride, end=start+uint64_t(m.count)*m.stride;
         check(start<=end && end<=ib,"invalid vertex range"); m.vertexOffset=start-vb; m.neutral.assign(b.begin()+start,b.begin()+end);
         for(uint32_t i=0;i<m.indices;++i) {const auto idx=at<uint16_t>(b,ib+2ull*(uint64_t(m.first)+i)); check(idx>=m.sub && idx-m.sub<m.count,"invalid model index");}
+        if(m.relative&&m.indices%3==0&&m.indices<=300000&&keys>1){
+            m.triangles.resize(m.indices);
+            for(size_t j=0;j<m.indices;++j)m.triangles[j]=uint16_t(at<uint16_t>(b,ib+2*(size_t(m.first)+j))-m.sub);
+        }
         for(auto& other:model.meshes)check(m.vertexOffset+m.neutral.size()<=other.vertexOffset||
             other.vertexOffset+other.neutral.size()<=m.vertexOffset,"overlapping shape meshes");
         if(version==2){

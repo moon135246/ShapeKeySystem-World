@@ -10,6 +10,8 @@ Give your modded character the same blinks, mouth movements, and gaze as your hu
 
 **New in 1.2.1** The face mirror preserves more detail in bright hair, armor and pale fabrics. Metal accessories on some outfits no longer turn white. Reopening the panel keeps unchanged gear loaded. The plugin also skips repeated calculations when NPCs and other hunters hold the same expression.
 
+**Development build** Automatic expressions adapt to the face in each outfit to reduce eyelid, lip, tooth and brow clipping. The 1.2.1 download above predates this feature. [Settings and limitations](发布/User-Guide.en.md#adaptive-expression-correction-development-build)
+
 **DX11 and DX12** One package supports both. The plugin follows the game's renderer setting. Restart the game after changing the DirectX 12 option. Keep your existing models and presets. [Test coverage and log entries (Chinese)](docs/VALIDATION.md#114--dx11)
 
 **Switch to English** Open the panel and click **English** next to the globe in the title bar. If World Plugin Hub manages the language, use the Hub switch. The panel and mirror follow the Hub, and the plugin remembers your standalone preference separately. Older Hub versions keep the button on the plugin page.

@@ -42,7 +42,7 @@ struct ModelCache {
         if(model->meshes.empty())return {};
         size_t cost=bytes.capacity()+model->meshes.capacity()*sizeof(Mesh);
         for(const auto& m:model->meshes){
-            cost+=m.neutral.capacity()+m.keys.capacity()*sizeof(Key)+m.masks.capacity()*sizeof(std::vector<float>);
+            cost+=m.triangles.capacity()*sizeof(uint16_t)+m.neutral.capacity()+m.keys.capacity()*sizeof(Key)+m.masks.capacity()*sizeof(std::vector<float>);
             for(auto& k:m.keys)cost+=k.rows.capacity()*sizeof(Delta)+k.normals.capacity()*sizeof(NormalTarget)+k.name.capacity();
             for(auto& v:m.masks)cost+=v.capacity()*sizeof(float);
         }

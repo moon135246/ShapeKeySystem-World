@@ -303,6 +303,9 @@ void showKey(bool updateSource){
         auto pose=resolvePose(live,r,*legacy,tongueWeight(live,r,row.id),target);
         auto v=target->relative?(mode=="off"?0:effectiveWeight(target->keys[a.key],pose.weights,&pose.enabled)):
             mode=="off"?lo:std::clamp(pose.time,lo,hi);
+        if(mode=="auto"&&target->relative&&!hasManual(*target,target->keys[a.key],r))
+            if(auto it=live.corrected.find(row.id);it!=live.corrected.end())
+                if(auto value=it->second.find(target->keys[a.key].name);value!=it->second.end())v=value->second;
         actual.emplace_back(a,v);
     };
     if(master())for(auto a:ix->group->members)measure(a);else measure({ix->row,ix->key});

@@ -37,7 +37,8 @@ void log(const std::string& s){
         std::ifstream f(settings);if(!f)return;
         try {check(f.peek()!=std::ifstream::traits_type::eof(),"empty control file");
             auto updated=parseControl(f);check(!f.bad()&&next==fs::last_write_time(settings),"control file changed");stamp=next;config=std::move(updated);started=Clock::now();
-            remoteControl={};remoteControl.signals=config.signals;++controlVersion;
+            remoteControl={};remoteControl.signals=config.signals;
+            remoteControl.fitBlink=config.fitBlink;remoteControl.fitContact=config.fitContact;++controlVersion;
             {std::lock_guard guard(panel.lock);panel.control=std::make_shared<Control>(config);panel.resolve();}
             for(auto& slot:parts)for(auto& row:slot.active.rows)row.evaluated=false;lastMotion=UINT_MAX;log("mode "+config.mode);
         }catch(const std::exception& ex){badControlUntil=GetTickCount64()+2000;log(std::string("control error ")+ex.what());}

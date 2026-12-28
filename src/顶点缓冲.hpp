@@ -3,6 +3,7 @@
 #include <wrl/client.h>
 #include <memory>
 #include "形态模型.hpp"
+#include "自适应表情.hpp"
 #include "镜窗读数.hpp"
 #include "设备归属.hpp"
 #include "顶点堆.hpp"
@@ -134,6 +135,8 @@ struct Region {
     uint32_t auditCRC{};
     bool eyeAndMouth=false,equipmentChannel=false;
     uint64_t meterRevision=UINT64_MAX;
+    fit::State correction;
+    bool correctionReported=false;
     MirrorMeters meters{}; // Same immutable mesh lifetime as Region::mesh.
     Weights previous;std::set<std::string> enabled;
     float time=0;bool evaluated=false,off=false;
