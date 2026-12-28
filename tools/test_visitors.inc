@@ -34,12 +34,25 @@ void visitorFitTest(){
         key(m,"fixed",-1,-.2f,0);m.keys.back().value=1;
         RowSettings row;auto matches=catalog::matchMesh(m);
         applyCharacter(row,matches,catalog::templateIndex(t.id),{});
-        fit::State fit;fit.prepare(m,&row,{},1);
-        auto pose=resolvePose(input,&row,{},0,&m);
-        fit.adjust(m,pose,row,{},1,freeKey);
-        auto vb=evaluate(m,pose.weights,0,&pose.enabled);
-        for(unsigned side:{0u,32u})
-            check(approx(at<float>(vb,side*12+4),at<float>(vb,(side+16)*12+4)),"template final eyelids");
+        auto first=std::make_shared<Mesh>(m),second=std::make_shared<Mesh>(m);
+        second->keys.back().value=.25f;
+        fit::PlanCache pool;
+        fit::State a,b;
+        a.prepare(*first,&row,{},1,&pool,first);
+        b.prepare(*second,&row,{},1,&pool,second);
+        check(a.geometry&&a.geometry==b.geometry,"cross-outfit template plan");
+        auto solve=[&](const Mesh& face,fit::State& state){
+            auto pose=resolvePose(input,&row,{},0,&face);
+            state.adjust(face,pose,row,{},1,freeKey);
+            auto vb=evaluate(face,pose.weights,0,&pose.enabled);
+            for(unsigned side:{0u,32u})
+                check(approx(at<float>(vb,side*12+4),at<float>(vb,(side+16)*12+4)),"template final eyelids");
+            return pose.weights;
+        };
+        auto w1=solve(*first,a),w2=solve(*second,b);
+        fit::State independent;independent.prepare(*second,&row,{},1);
+        check(w1!=w2&&w2==solve(*second,independent)&&w1==solve(*first,a),
+              "shared plan, independent authored strokes");
     }
     Mesh m=makeEyes();
     key(m,"Basis",-1,0,0);key(m,"a",0,-.8f,.2f);key(m,"b",1,-.8f,.2f);
@@ -126,5 +139,5 @@ void visitorFitTest(){
     }
     check(visitorProfile(saved,outfit,control,true,true).mode=="off"&&entry.manual.at("a")==.17f,
           "global off, untouched saved settings");
-    std::cout<<"PASS "<<std::size(catalog::templates)<<" template vertex fits, bilateral layers, peer, NPC, cinematic presets\n";
+    std::cout<<"PASS "<<std::size(catalog::templates)<<" cross-outfit template vertex fits, bilateral layers, peer, NPC, cinematic presets\n";
 }

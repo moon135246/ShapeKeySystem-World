@@ -54,11 +54,13 @@ void adaptiveTest(){
               "separate sculpt and output");
         check(close(sample(b,pinned,"other",false),.5f)&&close(sample(b,pinned,"unknown",false),.6f)&&
               close(sample(b,pinned,nullptr,false),.6f),"same-size substitution and key removal");
-        auto unmuted=*source;
-        unmuted.keys[4].mute=true;
-        auto different=std::make_shared<Mesh>(unmuted);
+        auto different=std::make_shared<Mesh>(*source);
+        different->keys[4].mute=true;
+        different->keys[2].value=.1f;
+        different->materialName="another outfit";
+        different->ordinal=17;
         c.prepare(*different,&pinned,cfg,1,&pool,different);
-        check(c.geometry!=a.geometry,"new model with matching layout");
+        check(c.geometry==a.geometry,"distinct meshes with identical builder inputs");
         RowPose q;q.weights={{"closure",1.f},{"sculpt",1.f},{"other",1.f}};q.enabled.insert("sculpt");
         for(bool enabled:{false,true,false}){
             auto p=q;if(enabled)p.enabled.insert("other");
@@ -71,12 +73,37 @@ void adaptiveTest(){
         original.bindings["closure"]=BlinkL;
         a.prepare(*source,&original,cfg,3,&pool,source);
         check(a.geometry==b.geometry,"return to shared layout");
+        // Matching names, counts and bindings alone must never be sufficient.
+        auto reject=[&](auto change){
+            auto other=std::make_shared<Mesh>(*source);
+            change(*other);
+            check(pool.get(other,a.layout)!=a.geometry,"different geometry must remain independent");
+        };
+        reject([](Mesh& x){put(x.neutral,4,std::nextafter(1.f,2.f));});
+        reject([](Mesh& x){x.triangles={0,1,2};});
+        reject([](Mesh& x){x.keys.back().name+="X";});
+        reject([](Mesh& x){x.keys[2].parent=0;});
+        reject([](Mesh& x){x.keys[2].mask=-1;});
+        reject([](Mesh& x){x.masks[0].back()=.4f;});
+        reject([](Mesh& x){x.keys[4].rows.back().index=16;});
+        reject([](Mesh& x){x.keys[4].rows.back().v[1]=std::nextafter(-.1f,0.f);});
+        auto padded=std::make_shared<Mesh>(*source);
+        padded->stride=16;padded->neutral.assign(padded->count*16,0x66);
+        for(size_t j=0;j<padded->count;j++)
+            memcpy(padded->neutral.data()+j*16,source->neutral.data()+j*12,12);
+        check(pool.get(padded,a.layout)==a.geometry,"attributes outside XYZ are not fitting inputs");
+        padded.reset();
         std::weak_ptr<const fit::Plan> weak=a.geometry;
-        a={};b={};check(weak.expired(),"pool must not retain unused geometry");
+        std::weak_ptr<const Mesh> first=source;
+        a={};b={};source.reset();
+        check(first.expired()&&!weak.expired(),"aliases must not pin the original mesh");
         auto copy=std::make_shared<Mesh>(*different);
-        different.reset();
         a.prepare(*copy,&pinned,cfg,1,&pool,copy);
-        check(a.geometry!=c.geometry&&pool.entries.size()==1,"expired source and plan eviction");
+        check(a.geometry==c.geometry&&pool.entries.size()==1,"reuse through surviving source");
+        a={};c={};check(weak.expired(),"pool must not retain unused geometry");
+        different.reset();
+        a.prepare(*copy,&pinned,cfg,2,&pool,copy);
+        check(a.geometry&&pool.entries.size()==1,"expired source and plan eviction");
     }
     check(value(run(local,.1f,1))==.1f&&value(run(local,.55f,1,false,.55f))==.55f,"weak gain");
     float last=0;

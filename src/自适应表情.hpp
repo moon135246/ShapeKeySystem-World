@@ -2,6 +2,7 @@
 #pragma once
 #include "面板方案.hpp"
 #include <numeric>
+#include <type_traits>
 
 // Geometry is in MOD3 local space (+Y up, +Z towards the viewer). All tolerances
 // use the measured excursion, so fitting needs neither a model ID nor a scale table.
@@ -110,6 +111,25 @@ struct Plan {
 struct Builder {
     const Mesh& mesh;
     Points base;
+    // Compare every geometry input used below, after matching Layout. Slider
+    // defaults, limits and mute flags are read from each owner's mesh by State.
+    // Draw attributes after XYZ (normals, UVs, etc.) never enter the plan.
+    static bool sameGeometry(const Mesh& a,const Mesh& b){
+        if(a.count!=b.count||a.relative!=b.relative||a.keys.size()!=b.keys.size()||
+           a.masks.size()!=b.masks.size()||a.triangles!=b.triangles)return false;
+        for(size_t i=0;i<a.count;i++)
+            if(memcmp(a.neutral.data()+i*a.stride,b.neutral.data()+i*b.stride,12))return false;
+        static_assert(std::is_trivially_copyable_v<Delta> && sizeof(Delta)==sizeof(uint32_t)+3*sizeof(float));
+        auto sameBytes=[]<class T>(const std::vector<T>& x,const std::vector<T>& y){
+            return x.size()==y.size()&&(x.empty()||!memcmp(x.data(),y.data(),x.size()*sizeof(T)));
+        };
+        for(size_t i=0;i<a.masks.size();i++)if(!sameBytes(a.masks[i],b.masks[i]))return false;
+        for(size_t i=0;i<a.keys.size();i++){
+            auto& x=a.keys[i];auto& y=b.keys[i];
+            if(x.name!=y.name||x.parent!=y.parent||x.mask!=y.mask||!sameBytes(x.rows,y.rows))return false;
+        }
+        return true;
+    }
     explicit Builder(const Mesh& m):mesh(m),base(m.count){
         for(Index i=0;i<m.count;i++)memcpy(base[i].data(),m.neutral.data()+size_t(i)*m.stride,12);
     }
@@ -370,22 +390,31 @@ struct Builder {
         return p;
     }
 };
-// One worker owns the pool. The aliasing mesh pointer identifies a particular
-// decoded model and submesh, never an outfit path or a reused game address.
-// The last actor releases the geometry even if the model stays in the file cache.
+// The pose worker owns this pool. Each weak alias points into an immutable
+// decoded model. Any surviving alias can stand in for the original source.
 struct PlanCache {
     struct Entry {
-        std::weak_ptr<const Mesh> mesh;
+        std::vector<std::weak_ptr<const Mesh>> sources;
         Layout layout;
         std::weak_ptr<const Plan> plan;
     };
     std::vector<Entry> entries;
     std::shared_ptr<const Plan> get(const std::shared_ptr<const Mesh>& mesh,const Layout& layout){
-        std::erase_if(entries,[](const Entry& e){return e.plan.expired()||e.mesh.expired();});
-        for(auto& e:entries)if(e.mesh.lock()==mesh&&e.layout==layout)
-            if(auto plan=e.plan.lock())return plan;
+        for(auto& e:entries)std::erase_if(e.sources,[](const auto& s){return s.expired();});
+        std::erase_if(entries,[](const Entry& e){return e.plan.expired()||e.sources.empty();});
+        // Try all previously verified instances before reading any mesh data.
+        for(auto& e:entries)if(e.layout==layout)
+            for(auto& s:e.sources)if(s.lock()==mesh)return e.plan.lock();
+        for(auto& e:entries)if(e.layout==layout){
+            auto source=e.sources.front().lock();
+            auto plan=e.plan.lock();
+            if(source&&plan&&!plan->terms.empty()&&Builder::sameGeometry(*source,*mesh)){
+                e.sources.push_back(mesh);
+                return plan;
+            }
+        }
         auto plan=std::make_shared<const Plan>(Builder(*mesh).build(layout));
-        entries.push_back({mesh,layout,plan});
+        entries.push_back({{mesh},layout,plan});
         return plan;
     }
 };
