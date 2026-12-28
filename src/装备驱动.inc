@@ -442,11 +442,11 @@ struct Runtime : Driver {
                 if(e.masked()){
                     auto bytes=readModelFile(file);
                     check(e.attachment.digest==npc::hash(bytes.data(),bytes.size()),"NPC alias changed before decode");
-                    candidate.model=cache.loadBytes(file,true,std::move(bytes));
+                    candidate.model=cache.loadBytes(true,std::move(bytes));
                 }else{
                     auto bytes=readModelFile(file);
                     candidate.emptyQuad=shared->emptyQuad=emptyQuadLayout(bytes);
-                    candidate.model=cache.loadBytes(file,false,std::move(bytes));
+                    candidate.model=cache.loadBytes(false,std::move(bytes));
                 }
                 shared->model=candidate.model;shared->read=true;
             }

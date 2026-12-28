@@ -136,6 +136,7 @@ struct Region {
     bool eyeAndMouth=false,equipmentChannel=false;
     uint64_t meterRevision=UINT64_MAX;
     fit::State correction;
+    VertexKeys vertexKeys;
     bool correctionReported=false;
     MirrorMeters meters{}; // Same immutable mesh lifetime as Region::mesh.
     Weights previous;std::set<std::string> enabled;

@@ -44,7 +44,7 @@ void bind11(safetyhook::Context& c,bool combined){
     uintptr_t ib=0;
     if(!combined&&(!streamInfo(c.rdi,ctx,ib)||!(mask&bit(ib))))return;
     auto plan=active.load();
-    if(!plan||plan->empty()||!plan->front().swap11||GetTickCount64()-heartbeat.load()>400)return;
+    if(!plan||plan->routes.empty()||!plan->routes.front().swap11||GetTickCount64()-heartbeat.load()>400)return;
     if(combined){
         ctx=reinterpret_cast<ID3D11DeviceContext*>(c.rcx);
         if(!ctx)return;
@@ -53,8 +53,8 @@ void bind11(safetyhook::Context& c,bool combined){
         ib=reinterpret_cast<uintptr_t>(index.Get());
         if(!ib||!(mask&bit(ib))||offset||format!=DXGI_FORMAT_R16_UINT)return;
     }
-    auto it=std::find_if(plan->begin(),plan->end(),[&](auto& r){return r.indexAddress==ib;});
-    if(it==plan->end())return;
+    const auto* it=plan->bufferFor(ib);
+    if(!it)return;
     ++seen;
     Draw d{};
     if(!inspectOwner(combined?c.rbx:c.rsi,combined?c.r9:c.rbx,d))return;
@@ -64,7 +64,7 @@ void bind11(safetyhook::Context& c,bool combined){
         ++batch;
         if(d.first!=unsigned(c.r8)||d.count!=unsigned(c.rdx)){++partial;return;}
     }
-    const auto* r=unique(*plan,d);
+    const auto* r=plan->find(d);
     if(!r||!r->bindings||!r->bindings->stream11)return;
     ++matched;
     auto& b=*r->bindings;auto& stream=*b.stream11;
@@ -86,7 +86,7 @@ void bind11(safetyhook::Context& c,bool combined){
     // A new weight can arrive halfway through a frame. It takes effect at the
     // next boundary. Only withdrawal of this binding invalidates the current pass.
     if(auto next=active.load();next!=plan){
-        auto* current=next?unique(*next,d):nullptr;
+        auto* current=next?next->find(d):nullptr;
         if(!current||current->bindings!=r->bindings||current->seat!=r->seat||
            !current->face.sameRig(r->face)||!sameResource(current->id,r->id))return;
     }
@@ -101,10 +101,10 @@ void after11(safetyhook::Context& c){
 void boundary11(safetyhook::Context& c){
     if(!pending.load())return;
     auto plan=active.load();
-    if(!plan||plan->empty()||GetTickCount64()-heartbeat.load()>400)return;
+    if(!plan||plan->routes.empty()||GetTickCount64()-heartbeat.load()>400)return;
     const auto frame=++frames;
     auto* swap=swapIdentity11(c.rdi);
-    if(!swap||swap!=plan->front().swap11)return;
+    if(!swap||swap!=plan->routes.front().swap11)return;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     if(FAILED(swap->GetDevice(IID_PPV_ARGS(&dev)))||!dev||FAILED(dev->GetDeviceRemovedReason())){
         ++deviceErrors;return;
@@ -113,7 +113,7 @@ void boundary11(safetyhook::Context& c){
     if(!ctx||ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE){++deviceErrors;return;}
     const auto tick=GetTickCount64();
     Stream* last=nullptr;bool ok=false;
-    for(auto& r:*plan){
+    for(auto& r:plan->routes){
         auto* stream=r.bindings->stream11.get();
         if(!stream||r.swap11!=swap)continue;
         if(last!=stream){

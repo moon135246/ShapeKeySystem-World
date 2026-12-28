@@ -610,6 +610,77 @@ void shortcutTest(const fs::path& out) {
     std::cout << "PASS standalone PgDn only, Hub takeover, fallback and shutdown\n";
 }
 
+void checksumCacheTest(const fs::path& out){
+    const uint8_t known[]={'1','2','3','4','5','6','7','8','9'};
+    check(crc32(known)==0xcbf43926u&&crc32({})==0,"IEEE CRC");
+    Bytes data(2100);
+    for(size_t i=0;i<data.size();i++)data[i]=uint8_t(i*71u+i/9);
+    for(unsigned offset=0;offset<16;offset++){
+        uint32_t c=~0u;
+        for(unsigned n=0;n<2048;n++){
+            if(n<33||n>=2032||n%73==0)
+                check(crc32(std::span<const uint8_t>(data).subspan(offset,n))==~c,"unaligned CRC");
+            c^=data[offset+n];
+            for(unsigned j=0;j<8;j++)c=(c>>1)^((c&1)?0xedb88320u:0u);
+        }
+    }
+    auto write=[](const fs::path& path,const Bytes& b){
+        std::ofstream file(path,std::ios::binary);
+        file.write(reinterpret_cast<const char*>(b.data()),b.size());
+        check(bool(file),"write model fixture");
+    };
+    auto a=out/"synthetic-a.mod3",b=out/"synthetic-b.mod3";
+    const auto base=triangle();
+    write(a,base);write(b,base);
+    ModelCache pool;pool.capacity=2;
+    const auto one=pool.reload(a);auto cost=pool.total;
+    check(one&&pool.reload(b)==one&&pool.total==cost&&pool.items.size()==1,"one model per content");
+    const auto stamp=fs::last_write_time(b);
+    auto different=base;put(different,400,1.f);write(b,different);
+    fs::last_write_time(b,stamp);
+    auto two=pool.reload(b);
+    check(two!=one&&pool.reload(a)==one&&pool.total==2*cost,"same stamp replacement and promotion");
+    check(pool.reload(a,true)!=one&&pool.items.size()==2&&pool.total==2*cost,"masked isolation");
+    check(pool.reload(b)!=two&&pool.items.size()==2,"LRU eviction");
+    auto masked=base;put(masked,352,0u);
+    check(!pool.loadBytes(true,masked),"empty masked mesh");
+    rejects([&]{pool.loadBytes(false,masked);},"invalid draw range");
+    auto bad=base;bad.back()^=1;
+    rejects([&]{pool.loadBytes(false,bad);},"invalid MHWKEYS length or checksum");
+    ModelCache tiny;tiny.limit=cost-1;
+    check(tiny.reload(a)&&tiny.items.empty()&&!tiny.total,"oversized model bypass");
+    std::cout<<"PASS IEEE CRC tails, cross-path model reuse, hot reload, mode isolation and LRU\n";
+}
+void indexedVertexTest(){
+    auto m=decodeModel(triangle(true,"parent",10.f,1)).meshes.front();
+    for(unsigned i=2;i<258;i++){
+        auto k=m.keys[1];k.name="index-"+std::to_string(i);
+        k.parent=i%3?0:1;k.mute=i%2;k.low=-.4f;k.value=i%19==0?.17f:0;
+        k.rows[0].v[0]=float(i)*.017f;
+        if(i%7==0)k.rows.clear();
+        if(i%5==0){k.staticNormals=true;k.normals.clear();}
+        m.keys.push_back(std::move(k));
+    }
+    m.keys[3].low=.12f;
+    auto other=m;other.keys[4].value=.75f;
+    auto absolute=decodeModel(triangle(false,"abs",10.f,2)).meshes.front();
+    VertexKeys cache;
+    Bytes vb;
+    auto compare=[&](const Mesh& mesh,const Weights& w,const std::set<std::string>* enabled){
+        evaluateInto(vb,mesh,w,5.f,enabled,&cache);
+        check(vb==evaluate(mesh,w,5.f,enabled),"indexed vertex output");
+    };
+    Weights w{{"parent",.75f},{"index-7",.5f},{"index-15",-.5f}};
+    std::set<std::string> enabled{"parent","index-3","index-7","index-19"};
+    compare(m,w,&enabled);check(cache.index&&cache.index->source==&m,"sparse index active");
+    compare(m,w,nullptr);w["parent"]=.1f;enabled.erase("index-7");compare(m,w,&enabled);
+    w.erase("index-7");w["index-5"]=1;compare(m,w,&enabled);
+    compare(other,w,&enabled);compare(absolute,w,&enabled);compare(m,{},&enabled);
+    for(auto& k:m.keys)w[k.name]=.15f;
+    check(!cache.select(m,w),"dense fallback");
+    compare(m,w,&enabled);compare(m,{},&enabled);
+    std::cout<<"PASS indexed defaults, changed names, enabled, parent, masks, normals, dense and absolute\n";
+}
 void modelTest() {
     const Bytes bytes = triangle();
     const auto model = decodeModel(bytes);
@@ -992,6 +1063,7 @@ int wmain(int argc, wchar_t** argv) {
         mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);mirrorLightTest();vertexPolicyTest();placeholderTest();
         sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest();adaptiveTest();visitorFitTest();
         baseLayerTest(); templateRestTest(); takeoverRestTest();
+        checksumCacheTest(argv[1]);indexedVertexTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();cadenceTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";

@@ -12,6 +12,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <span>
 #include <set>
 #include <stdexcept>
@@ -35,10 +36,32 @@ struct Reader {
 };
 template<class T> T at(std::span<const uint8_t> data,size_t offset) { Reader r{data,offset}; return r.get<T>(); }
 inline uint32_t crc32(std::span<const uint8_t> data) {
-    static const auto table=[] { std::array<uint32_t,256> t{}; for(uint32_t i=0;i<t.size();++i) {
-        uint32_t a=i; for(int k=0;k<8;++k) a=(a>>1)^((a&1)?0xedb88320u:0u); t[i]=a;
-    } return t; }();
-    uint32_t c=~0u; for(uint8_t v:data) c=(c>>8)^table[(c^v)&255]; return ~c;
+    // Reflected IEEE CRC-32, slicing by eight. The MOD3 extension can
+    // start at any alignment on little-endian Windows x64.
+    static const auto table=[] {
+        std::array<std::array<uint32_t,256>,8> t{};
+        for(uint32_t i=0;i<256;++i){
+            uint32_t v=i;
+            for(int j=0;j<8;++j)v=(v>>1)^((v&1)?0xedb88320u:0u);
+            t[0][i]=v;
+        }
+        for(int j=1;j<8;++j)for(int i=0;i<256;++i){
+            const auto v=t[j-1][i];
+            t[j][i]=(v>>8)^t[0][v&255];
+        }
+        return t;
+    }();
+    uint32_t c=~0u;
+    while(data.size()>=8){
+        uint32_t x,y;
+        std::memcpy(&x,data.data(),4);std::memcpy(&y,data.data()+4,4);
+        x^=c;
+        c=table[7][x&255]^table[6][(x>>8)&255]^table[5][(x>>16)&255]^table[4][x>>24]^
+          table[3][y&255]^table[2][(y>>8)&255]^table[1][(y>>16)&255]^table[0][y>>24];
+        data=data.subspan(8);
+    }
+    for(uint8_t v:data)c=(c>>8)^table[0][(c^v)&255];
+    return ~c;
 }
 struct Delta {uint32_t index; Vec3 v;};
 struct NormalTarget {uint32_t index; int8_t xyz[3];};
@@ -249,7 +272,48 @@ inline float effectiveWeight(const Key& k,const Weights& weights,const std::set<
     auto it=weights.find(k.name);
     return std::clamp(it==weights.end()?k.value:it->second,k.low,k.high);
 }
-inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float time,const std::set<std::string>* enabled){
+// Owned by one Region for the lifetime of its immutable mesh. Cache the
+// selection in file order, never a pointer into a transient weight map.
+struct VertexKeys {
+    struct Entry {unsigned key;int value;};
+    struct Index {
+        const Mesh* source{};
+        std::vector<std::string> names;
+        std::vector<float> values;
+        std::vector<Entry> keys;
+        bool update(const Mesh& m,const Weights& weights){
+            if(source!=&m||names.size()!=weights.size())return false;
+            size_t pos=0;
+            for(const auto& [name,w]:weights){
+                if(names[pos]!=name)return false;
+                values[pos++]=w;
+            }
+            return true;
+        }
+        void rebuild(const Mesh& m,const Weights& weights){
+            source=nullptr;names.clear();values.clear();keys.clear();
+            for(const auto& [name,w]:weights){names.push_back(name);values.push_back(w);}
+            for(unsigned i=1;i<m.keys.size();++i){
+                const auto& k=m.keys[i];
+                if(k.parent==i)continue;
+                const auto it=std::lower_bound(names.begin(),names.end(),k.name);
+                if(it!=names.end()&&*it==k.name)keys.push_back({i,int(it-names.begin())});
+                // Enabled can unmute a nonzero default without a named weight.
+                else if(std::clamp(k.value,k.low,k.high)!=0)keys.push_back({i,-1});
+            }
+            source=&m;
+        }
+    };
+    std::unique_ptr<Index> index;
+    const Index* select(const Mesh& m,const Weights& weights){
+        if(!m.relative||m.keys.size()<128||weights.size()>=m.keys.size()/2)return nullptr;
+        if(!index)index=std::make_unique<Index>();
+        if(!index->update(m,weights))index->rebuild(m,weights);
+        return index.get();
+    }
+};
+inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float time,
+                         const std::set<std::string>* enabled,VertexKeys* selection=nullptr){
     vb=m.neutral;
     std::vector<Vec3> normals;
     auto blend=[&](const Key& key,int mask,float w,bool shade=true){
@@ -257,11 +321,20 @@ inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float ti
         if(shade&&m.normalMode)morph::applyNormals(normals,m,key,mask,w);
     };
     if(m.relative) {
-        for(size_t i=1;i<m.keys.size();++i) {
-            const auto& k=m.keys[i];float w=effectiveWeight(k,weights,enabled);
-            if(!w||k.parent==i)continue;
+        auto relative=[&](const Key& k,float w){
+            if(!w)return;
             blend(k,k.mask,w,!k.staticNormals);
             blend(m.keys[k.parent],k.mask,-w,!k.staticNormals);
+        };
+        if(auto index=selection?selection->select(m,weights):nullptr){
+            for(auto e:index->keys){
+                const auto& k=m.keys[e.key];
+                if(k.mute&&(!enabled||!enabled->contains(k.name)))continue;
+                relative(k,std::clamp(e.value<0?k.value:index->values[e.value],k.low,k.high));
+            }
+        }else for(size_t i=1;i<m.keys.size();++i){
+            const auto& k=m.keys[i];
+            if(k.parent!=i)relative(k,effectiveWeight(k,weights,enabled));
         }
     } else {
         const auto& ks=m.keys;

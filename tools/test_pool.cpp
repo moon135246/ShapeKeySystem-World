@@ -8,6 +8,52 @@ using namespace sks;
 using namespace sks::instance;
 
 namespace {
+void lookup(){
+    for(unsigned n:{0u,1u,8u,9u,73u,624u,1216u}){
+        Routes rows(n);
+        for(unsigned i=0;i<n;i++){
+            auto& r=rows[i];
+            r.id.part=0x1000+32*(i/13);r.id.model=0x2000+i%4;r.rows=100;r.rowCount=13;
+            r.first=(i%13)*12;r.count=12;r.base=i%17;
+            r.indexAddress=0x100000+(i/7%4)*8192;r.indexBytes=512+i/3%2*128;
+        }
+        DrawPlan plan(rows);
+        check(!plan.bufferFor(1),"unmatched index");
+        for(auto& r:rows){
+            const auto* found=plan.bufferFor(r.indexAddress);
+            auto first=std::find_if(rows.begin(),rows.end(),[&](auto& x){return x.indexAddress==r.indexAddress;});
+            check(found==&plan.routes[first-rows.begin()],"DX11 first buffer");
+            unsigned bad=1024;
+            check(plan.bufferFor(r.indexAddress,&r.indexBytes)&&!plan.bufferFor(r.indexAddress,&bad),"DX12 size");
+            Draw d{r.id.part,r.id.model,r.rows,r.rowCount,r.first,r.count,r.base};
+            d.indices={r.indexAddress,r.indexBytes,DXGI_FORMAT_R16_UINT};
+            auto same=[&]{check(plan.find(d)==unique(plan.routes,d),"indexed route differs");};
+            same();d.owner++;same();d.owner--;d.count++;same();d.count--;d.indices.Format=DXGI_FORMAT_R32_UINT;same();
+        }
+        if(!n)continue;
+        auto r=rows.front();
+        Draw d{r.id.part,r.id.model,r.rows,r.rowCount,r.first,r.count,r.base};
+        d.indices={r.indexAddress,r.indexBytes,DXGI_FORMAT_R16_UINT};
+        if(n>8){
+            auto fresh=rows;fresh[0].serial11++;fresh[0].id.model++;
+            DrawPlan updated(fresh,&plan);
+            check(plan.index&&updated.index==plan.index&&plan.find(d)&&!updated.find(d),"new identity on shared index");
+            d.model++;check(updated.find(d)==&updated.routes.front(),"lookup uses new snapshot");d.model--;
+            for(int k=0;k<4;k++){
+                fresh=rows;
+                if(k==0)fresh[0].id.part++;
+                if(k==1)fresh[0].first++;
+                if(k==2)fresh[0].indexAddress++;
+                if(k==3)fresh[0].indexBytes++;
+                DrawPlan remount(fresh,&plan);
+                check(remount.index!=plan.index&&!remount.find(d),"rebuild changed layout");
+            }
+        }
+        rows.push_back(r);DrawPlan changed(rows,&plan);
+        check(plan.find(d)&&!changed.find(d),"snapshot and ambiguity");
+    }
+    std::cout<<"PASS small and indexed DX11/DX12 routes, collisions, duplicate rejection and old snapshot\n";
+}
 void policy(){
     MemorySample s{true,true,16*1024*MiB,12*1024*MiB,2048*MiB,8192*MiB};
     check(s.capacity()==384*MiB,"hard cap");
@@ -125,7 +171,7 @@ void exercise(IDXGIAdapter* adapter){
 }
 }
 int main()try{
-    policy();
+    lookup();policy();
     ComPtr<IDXGIFactory4> factory;dx(CreateDXGIFactory1(IID_PPV_ARGS(&factory)),"factory");
     ComPtr<IDXGIAdapter> warp;dx(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)),"WARP");
     exercise(warp.Get());

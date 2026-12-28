@@ -52,7 +52,7 @@
                     if(row.evaluated&&off==row.off&&(off||(m.relative?
                         row.previous==driven.weights&&row.enabled==driven.enabled:row.time==driven.time)))continue;
                     if(off)row.scratch=m.neutral;
-                    else evaluateInto(row.scratch,m,driven.weights,driven.time,&driven.enabled);
+                    else evaluateInto(row.scratch,m,driven.weights,driven.time,&driven.enabled,&row.vertexKeys);
                     row.previous=std::move(driven.weights);row.enabled=std::move(driven.enabled);
                     row.time=driven.time;row.evaluated=true;row.off=off;
                     if(row.scratch==row.last)continue;

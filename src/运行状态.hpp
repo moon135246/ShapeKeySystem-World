@@ -26,17 +26,19 @@ inline FileStamp stampOf(const std::filesystem::path& path){
     return {std::filesystem::file_size(path),std::filesystem::last_write_time(path)};
 }
 struct ModelCache {
-    struct Item {std::filesystem::path path;Bytes source;std::shared_ptr<Model> model;size_t cost;bool masked{};};
+    struct Item {Bytes source;std::shared_ptr<Model> model;size_t cost;bool masked{};};
     std::list<Item> items;
     size_t total=0,limit=96ull<<20,capacity=6;
     std::shared_ptr<Model> reload(const std::filesystem::path& file,bool maskedNpc=false){
         // Re-read even for identical name, size and timestamp on resource change or explicit refresh.
-        return loadBytes(file,maskedNpc,readModelFile(file));
+        return loadBytes(maskedNpc,readModelFile(file));
     }
-    std::shared_ptr<Model> loadBytes(const std::filesystem::path& file,bool maskedNpc,Bytes bytes){
-        for(auto i=items.begin();i!=items.end();++i)if(i->path==file){
-            if(i->masked==maskedNpc&&i->source==bytes){items.splice(items.begin(),items,i);return items.front().model;}
-            total-=i->cost;items.erase(i);break;
+    std::shared_ptr<Model> loadBytes(bool maskedNpc,Bytes bytes){
+        // The caller owns each path's stamp and NPC authentication. Only
+        // identical decoder inputs share an immutable model and one LRU slot.
+        for(auto i=items.begin();i!=items.end();++i)if(i->masked==maskedNpc&&i->source==bytes){
+            items.splice(items.begin(),items,i);
+            return items.front().model;
         }
         auto model=std::make_shared<Model>(decodeModel(bytes,maskedNpc));
         if(model->meshes.empty())return {};
@@ -48,7 +50,7 @@ struct ModelCache {
         }
         if(cost<=limit&&capacity){
             while(!items.empty()&&(total+cost>limit||items.size()>=capacity)){total-=items.back().cost;items.pop_back();}
-            items.push_front({file,std::move(bytes),model,cost,maskedNpc});total+=cost;
+            items.push_front({std::move(bytes),model,cost,maskedNpc});total+=cost;
         }
         return model;
     }

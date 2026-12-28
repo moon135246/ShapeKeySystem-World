@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 #include <algorithm>
+#include <array>
 namespace sks::instance {
 namespace dx11 {struct Stream;}
 // Per allocation. Draw plans own GPU references but never own a game actor.
@@ -89,6 +90,72 @@ inline const Route* unique(const Routes& plan,const Draw& d){
     }
     return found;
 }
+// Publish routes and their lookup together. Buckets only narrow candidates.
+// The index contains positions, never GPU references, owners or pose data.
+struct DrawPlan {
+    static constexpr unsigned none=UINT_MAX;
+    static size_t bucket(uint64_t v){
+        v^=v>>27;
+        return size_t((v*0x9e3779b97f4a7c15ULL)>>56);
+    }
+    static size_t drawBucket(UINT64 address,uintptr_t owner,unsigned first){
+        return bucket((address<<5)^owner^(uint64_t(first)*0x1326515));
+    }
+    struct Index {
+        struct Link {unsigned buffer,draw;};
+        std::array<unsigned,256> buffers,draws;
+        std::vector<Link> links;
+        explicit Index(const Routes& rows){
+            check(rows.size()<none,"too many draw routes");
+            buffers.fill(none);draws.fill(none);links.resize(rows.size());
+            // Reverse insertion keeps the first matching buffer for DX11.
+            for(unsigned i=unsigned(rows.size());i--;){
+                const auto& r=rows[i];
+                auto& buffer=buffers[bucket(r.indexAddress)];
+                auto& draw=draws[drawBucket(r.indexAddress,r.id.part,r.first)];
+                links[i]={buffer,draw};
+                if(!i||r.indexAddress!=rows[i-1].indexAddress||r.indexBytes!=rows[i-1].indexBytes)buffer=i;
+                draw=i;
+            }
+        }
+    };
+    // DX11 can publish new pose bytes every tick. Only the ordered inputs
+    // used to build the chains must match. All live checks use the new rows.
+    static bool sameLayout(const Routes& a,const Routes& b){
+        return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](const Route& x,const Route& y){
+            return x.indexAddress==y.indexAddress&&x.indexBytes==y.indexBytes&&
+                   x.id.part==y.id.part&&x.first==y.first;
+        });
+    }
+    const std::shared_ptr<const Index> index;
+    const Routes routes;
+    static std::shared_ptr<const Index> indexFor(const Routes& next,const DrawPlan* old){
+        if(next.size()<=8)return {};
+        if(old&&old->index&&sameLayout(old->routes,next))return old->index;
+        return std::make_shared<const Index>(next);
+    }
+    explicit DrawPlan(const Routes& next,const DrawPlan* old=nullptr)
+        :index(indexFor(next,old)),routes(next){}
+    const Route* bufferFor(UINT64 address,const unsigned* bytes=nullptr)const{
+        auto fits=[&](const Route& r){return r.indexAddress==address&&(!bytes||r.indexBytes==*bytes);};
+        if(!index){
+            for(const auto& r:routes)if(fits(r))return &r;
+        }else for(auto i=index->buffers[bucket(address)];i!=none;i=index->links[i].buffer){
+            if(fits(routes[i]))return &routes[i];
+        }
+        return nullptr;
+    }
+    const Route* find(const Draw& d)const{
+        if(!index)return unique(routes,d);
+        const Route* found=nullptr;
+        for(auto i=index->draws[drawBucket(d.indices.BufferLocation,d.owner,d.first)];i!=none;i=index->links[i].draw){
+            if(!match(routes[i],d))continue;
+            if(found)return nullptr;
+            found=&routes[i];
+        }
+        return found;
+    }
+};
 inline bool indexBinding(uintptr_t model,UINT64& address,unsigned& size){
     auto x=field<uintptr_t>(model,0x108);
     auto b=x?field<uintptr_t>(x,0x60):0;

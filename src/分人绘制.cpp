@@ -47,7 +47,7 @@ constexpr unsigned char savedRegs[]={0x48,0x8b,0x5c,0x24,0x40,0x48,0x8b,0x74,0x2
 struct Hooks {safetyhook::MidHook begin,end;};
 bool installed=false;
 std::atomic<uint64_t> pending{},heartbeat{},indicesSeen{},draws{},bound{},restored{},skipped{};
-std::atomic<std::shared_ptr<const Routes>> active;
+std::atomic<std::shared_ptr<const DrawPlan>> active;
 std::atomic<uint64_t> rejectedDevice{},mhwssLists{},otherLists{};
 struct Restore {
     ID3D12GraphicsCommandList* list{};
@@ -124,13 +124,11 @@ void before(safetyhook::Context& ctx){
     if(!relevant(backend,mask,d))return;
     auto plan=active.load(std::memory_order_acquire);
     if(!plan||GetTickCount64()-heartbeat.load()>400)return;
-    if(!std::any_of(plan->begin(),plan->end(),[&](const Route& r){
-        return r.indexAddress==d.indices.BufferLocation&&r.indexBytes==d.indices.SizeInBytes;
-    }))return;
+    if(!plan->bufferFor(d.indices.BufferLocation,&d.indices.SizeInBytes))return;
     ++indicesSeen;
     ID3D12GraphicsCommandList* list=nullptr;
     if(!inspect(backend,ctx.rbx,ctx.rdi,d,list))return;
-    const auto* route=unique(*plan,d);
+    const auto* route=plan->find(d);
     if(!route)return;
     ++draws;
     D3D12_VERTEX_BUFFER_VIEW view{};
@@ -255,10 +253,10 @@ void suspend(){
 void publish(const Routes& next){
     if(next.empty()||!(next.front().swap11?dx11::installed11:installed)){suspend();return;}
     auto old=active.load();
-    if(!old||*old!=next){
+    if(!old||old->routes!=next){
         uint64_t mask=0;
         for(auto& r:next)mask|=bit(r.indexAddress);
-        active.store(std::make_shared<const Routes>(next));
+        active.store(std::make_shared<const DrawPlan>(next,old.get()));
         pending.store(mask,std::memory_order_release);
     }
     heartbeat=GetTickCount64();
