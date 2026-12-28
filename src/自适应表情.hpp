@@ -27,10 +27,15 @@ struct Layout {
 inline Layout identify(const Mesh& m,const RowSettings& row,const Control& config){
     Layout found;
     float best[3]{};
+    bool authoredBlink=false;
     // Ask the actual bindings. A compound lid formula already subtracts the
     // detail shapes. Its residual, never the original blink, is our input.
     for(Index i=1;i<m.keys.size();i++){
-        auto& k=m.keys[i];auto it=row.bindings.find(k.name);
+        auto& k=m.keys[i];
+        // Avatar Blink Fix exports an empty separator, often after the eye keys.
+        // Respect that mesh's authored stroke without disabling facial contacts.
+        if(k.name=="---Avatar Blink Fix---"&&linked::noDelta(m,i))authoredBlink=true;
+        auto it=row.bindings.find(k.name);
         if(it==row.bindings.end()||it->second<0||row.suppressed.contains(k.name)||k.parent==i)continue;
         int ch=it->second;
         auto responds=[&](int axis){
@@ -60,6 +65,7 @@ inline Layout identify(const Mesh& m,const RowSettings& row,const Control& confi
         }))continue;
         found.driven.push_back({i,group});
     }
+    if(authoredBlink)std::erase_if(found.driven,[](Binding b){return b.group<=Shared;});
     return found;
 }
 inline float dist2(float x,float y){return x*x+y*y;}

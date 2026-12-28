@@ -72,6 +72,8 @@ This feature is on by default in development builds. The published 1.2.1 package
 
 If lips overlap, teeth push through a lip, or brows sink into the face, the plugin can ease lip pressure, lip rolls, chin raise or brow movement. It allows teeth to show through an open mouth. It adjusts only automatic contributions and preserves the authored face, manual weights and keys controlled by another plugin. Each check needs compatible keys and identifiable geometry. You may still see clipping, especially if it is present at rest.
 
+If the mesh retains the empty `---Avatar Blink Fix---` separator after export, the plugin keeps the blink strength from your profile without applying a second eyelid limit. Other meshes and the lip, tooth and brow checks are unaffected.
+
 To compare results, add either line to `nativePC/plugins/WorldShapeKeys/control.txt` using UTF-8 without a BOM. Keep your other settings. Both switches apply globally. Set a switch to `1` to enable it again. Remove these lines before going back to an older build.
 
 - `blink_correction 0` disables eyelid correction.

@@ -54,6 +54,25 @@ void adaptiveTest(){
     cfg=parseControl(flags);check(cfg.fitContact&&value(run(local,1,9))==1,"independent switches");
     row.suppressed.insert("closure");cfg={};check(run(local,1,10).weights.empty(),"suppressed");
     row.suppressed.clear();row.bindings["closure"]=-1;check(run(local,1,11).weights.empty(),"unbound");
+    // The separator can follow the driven keys and is not itself bound.
+    {
+        row.bindings["closure"]=BlinkL;
+        row.bindings["other"]=BrowDownL;
+        auto& marker=m.keys.emplace_back();
+        marker.name="---Avatar Blink Fix---";
+        check(value(run(local,1,12))==1&&local.layout.driven==std::vector<fit::Binding>{{4,fit::BrowL}},
+              "authored blink preserves formula and brow fitting");
+        row.bindings["closure"]=BlinkR;
+        row.bindings["sculpt"]=catalog::ruleBase+catalog::lookup("arkit","eyeBlinkLeft");
+        check(fit::identify(m,row,cfg).driven==local.layout.driven,"both authored lids");
+        row.bindings.erase("sculpt");row.bindings.erase("other");row.bindings["closure"]=BlinkL;
+        marker.name+=" copy";
+        check(close(value(run(local,1,13)),.7f),"similar key is not an export marker");
+        marker.name="---Avatar Blink Fix---";marker.rows.push_back({0,{0,.1f,0}});
+        check(close(value(run(local,1,14)),.7f),"active morph is not a separator");
+        m.keys.pop_back();
+        check(close(value(run(peer,1,15)),.7f),"unmarked mesh keeps correction");
+    }
     // Direct depth fixture. Face at z=0, a tooth behind it and an eyebrow in front.
     fit::State s;s.plan.unit=1;
     s.pose={{0,-.1f,0},{0,.1f,0},{-1,-1,0},{1,-1,0},{0,1,0},{0,0,.1f},{0,0,-.1f}};
