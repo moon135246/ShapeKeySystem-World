@@ -73,8 +73,8 @@ void adaptiveTest(){
         m.keys.pop_back();
         check(close(value(run(peer,1,15)),.7f),"unmarked mesh keeps correction");
     }
-    // Both sides have a live detail layer that already closes the residual gap.
-    // Only a persistent change in the available stroke may enable the limiter.
+    // A unilateral binding moving both eyes cannot be scaled independently.
+    // Keep that detail intact and still fit the primary to a manual sculpt.
     {
         Mesh eyes{};eyes.relative=true;eyes.count=64;eyes.stride=12;
         eyes.neutral.resize(eyes.count*eyes.stride);
@@ -161,6 +161,54 @@ void adaptiveTest(){
         settings.manual={{"pinL",1.f},{"pinR",1.f}};
         check(detail(11)<.75f,"shared blink on sculpted face");
     }
+    // Shape names are arbitrary. The smile can close the eye by itself,
+    // the half layer contributes a quarter stroke and the fourth key opens it.
+    {
+        Mesh eye=m;eye.keys[1].value=eye.keys[2].value=0;
+        eye.keys[4].rows=eye.keys[1].rows;
+        eye.keys[3].rows.clear();
+        for(uint32_t i=0;i<16;i++)eye.keys[3].rows.push_back({i,{0,.2f,0}});
+        eye.keys[2].parent=0;eye.keys[2].mask=-1;
+        for(auto& d:eye.keys[2].rows)d.v[1]=-.25f;
+        auto& pin=eye.keys.emplace_back();pin.name="pin";pin.mask=-1;pin.high=1;
+        for(uint32_t i=0;i<16;i++)pin.rows.push_back({i,{0,-.2f,0}});
+        RowSettings settings;
+        settings.bindings={{"closure",BlinkL},{"other",JoyL},{"sculpt",HalfL},{"parent",SquintL}};
+        fit::State state;Control control;uint64_t rev=1;
+        auto mix=[&](float blink,float joy,float half=0,bool held=false){
+            InputPose src;src.face=true;src.mode="auto";src.available.set();
+            src.signals[BlinkL]=blink;src.signals[JoyL]=joy;src.signals[HalfL]=half;
+            auto p=resolvePose(src,&settings,control,0,&eye);
+            state.prepare(eye,&settings,control,rev);
+            state.adjust(eye,p,settings,control,1,[&](uint32_t id){return held&&id==4;});
+            return p.weights;
+        };
+        auto safe=mix(.45f,.3f,1);
+        check(safe.at("closure")==.45f&&safe.at("other")==.3f&&safe.at("sculpt")==1,"compensated stack");
+        auto excess=mix(.6f,.4f,1);
+        float scale=excess.at("sculpt");
+        check(scale<1&&close(scale*1.25f,1.01f)&&close(excess.at("closure"),.6f*scale)&&
+              close(excess.at("other"),.4f*scale),"original stack limits only excess");
+        check(mix(0,1).at("other")==1&&mix(1,0).at("closure")==1,"original solo strokes");
+        settings.manual["pin"]=1;++rev;
+        for(int j=0;j<=100;j++){
+            float smile=j*.01f;
+            auto w=mix(1-smile,smile);
+            check(close(w.at("closure"),.8f*(1-smile))&&close(w.at("other"),.8f*smile)&&w.at("pin")==1,
+                  "joint closure across smile transition");
+        }
+        auto held=mix(.7f,.3f,0,true);
+        check(held.at("other")==.3f&&held.at("closure")<=.5f&&mix(.7f,.3f).at("other")<.3f,"joint lease cache");
+        settings.manual["other"]=.3f;++rev;
+        check(mix(.7f,.3f).at("other")==.3f,"pinned smile");
+        settings.manual.erase("other");control.signals.push_back({JoyL,0,1,"other"});++rev;
+        check(mix(.7f,.3f).at("other")==.3f,"calibrated smile");
+        control.signals.clear();control.fitBlink=false;++rev;
+        check(mix(.7f,.3f).at("closure")==.7f,"joint disabled");
+        control.fitBlink=true;++rev;
+        auto& marker=eye.keys.emplace_back();marker.name="---Avatar Blink Fix---";
+        check(mix(.7f,.3f).at("closure")==.7f&&state.layout.driven.empty(),"authored smile");
+    }
     // Direct depth fixture. Face at z=0, a tooth behind it and an eyebrow in front.
     fit::State s;s.plan.unit=1;
     s.pose={{0,-.1f,0},{0,.1f,0},{-1,-1,0},{1,-1,0},{0,1,0},{0,0,.1f},{0,0,-.1f}};
@@ -227,7 +275,7 @@ void adaptiveTest(){
         auto layout=fit::identify(probe,profile,{});
         bool blink=false,seal=false,browActive=false;
         for(auto binding:layout.driven){
-            blink|=binding.group<=fit::Shared;seal|=binding.group==fit::Seal;
+            blink|=binding.group<=fit::Shared&&!binding.layer;seal|=binding.group==fit::Seal;
             browActive|=binding.group==fit::BrowL||binding.group==fit::BrowR;
         }
         closures+=blink;seals+=seal;jaws+=layout.jaw!=0;brows+=browActive;

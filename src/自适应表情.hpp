@@ -17,6 +17,7 @@ enum Group {None,EyeL,EyeR,Shared,Seal,BrowL,BrowR,Groups};
 struct Binding {
     Index key;
     Group group;
+    bool layer{};
     bool operator==(const Binding&)const=default;
 };
 struct Layout {
@@ -49,21 +50,29 @@ inline Layout identify(const Mesh& m,const RowSettings& row,const Control& confi
         };
         seed(found.jaw,0,std::max(responds(A),responds(Open)));
         const bool left=responds(BlinkL)||responds(ShutL),right=responds(BlinkR)||responds(ShutR);
-        Group group=None;
+        Group group=None;bool layer=false;
         if(left||right)group=left&&right?Shared:left?EyeL:EyeR;
         else if(responds(PressL)||responds(PressR)||responds(RollTopL)||responds(RollTopR)||
                 responds(RollBottomL)||responds(RollBottomR)||responds(ChinUp))group=Seal;
         else{
+            // Some smile lids only respond when a blink is present. A layer
+            // needs a separate primary blink to identify the eyelid margins.
+            int axis=catalog::layerChannel(ch);
+            auto detail=[&](int s){
+                return axis==JoyL+s||responds(JoyL+s)||responds(HalfL+s)||responds(SquintL+s);
+            };
+            bool l=detail(0),r=detail(1);
+            if(l||r){group=l&&r?Shared:l?EyeL:EyeR;layer=true;}
             for(int s=0;s<2;s++){
                 float down=responds(BrowDownL+s);
                 seed(found.brows[s],1+s,down);
-                if(down||responds(BringL+s))group=s?BrowR:BrowL;
+                if(down||responds(BringL+s)){group=s?BrowR:BrowL;layer=false;}
             }
         }
         if(group==None||std::any_of(config.signals.begin(),config.signals.end(),[&](auto& b){
             return b.name==k.name||int(b.channel)==ch;
         }))continue;
-        found.driven.push_back({i,group});
+        found.driven.push_back({i,group,layer});
     }
     if(authoredBlink)std::erase_if(found.driven,[](Binding b){return b.group<=Shared;});
     return found;
@@ -77,7 +86,7 @@ inline bool valid(Vec3 p){
     return true;
 }
 struct Motion {Index vertex;Vec3 offset;};
-struct Term {Index key;Group group;std::vector<Motion> moves;};
+struct Term {Index key;Group group;std::vector<Motion> moves;float layerStroke{};};
 struct Plan {
     std::array<std::vector<Pair>,3> lids;
     std::vector<Pair> seam;
@@ -269,8 +278,8 @@ struct Builder {
         size_t work=0;
         for(auto& k:mesh.keys)if((work+=k.rows.size()+mesh.keys[k.parent].rows.size())>5000000)return {};
         int count[Groups]{};
-        for(auto b:layout.driven)count[b.group]++;
-        for(auto [id,g]:layout.driven)if(g>=EyeL&&g<=Shared&&count[g]==1){
+        for(auto b:layout.driven)if(!b.layer)count[b.group]++;
+        for(auto [id,g,layer]:layout.driven)if(!layer&&g>=EyeL&&g<=Shared&&count[g]==1){
             if(g==Shared&&(count[EyeL]||count[EyeR]))continue;
             p.lids[g-EyeL]=eyelid(id);
         }
@@ -282,23 +291,48 @@ struct Builder {
             if(map[id]==UINT_MAX){map[id]=Index(p.rest.size());p.rest.push_back(base[id]);}
             id=map[id];
         };
-        auto pairs=[&](auto& list){for(auto& pair:list){pack(pair.top);pack(pair.bottom);}};
-        for(auto& list:p.lids)pairs(list);
-        pairs(p.seam);
+        auto packPairs=[&](auto& list){for(auto& pair:list){pack(pair.top);pack(pair.bottom);}};
+        for(auto& list:p.lids)packPairs(list);
+        packPairs(p.seam);
         for(auto& s:p.surface){
             for(auto& v:s.samples)pack(v);
             for(auto& tri:s.faces)for(auto& v:tri)pack(v);
         }
         if(p.rest.empty()||p.rest.size()>6000)return {};
         size_t moves=0;
+        std::vector<float> y(p.rest.size());
         for(Index i=1;i<mesh.keys.size();i++){
             Term t{i,None,{}};
-            for(auto b:layout.driven)if(i==b.key)t.group=b.group;
             offsets(i,[&](Index v,Vec3 delta){
                 if(map[v]!=UINT_MAX&&delta!=Vec3{})t.moves.push_back({map[v],delta});
             });
             if(t.moves.empty())continue;
             if((moves+=t.moves.size())>450000)return {};
+            for(auto b:layout.driven)if(i==b.key){
+                if(!b.layer){t.group=b.group;break;}
+                const auto& pairs=p.lids[b.group-EyeL];
+                if(pairs.empty())break;
+                // Project onto the primary's measured stroke. Reject tiny
+                // motions, isolated corners and keys that move both eyes
+                // despite being bound to just one side.
+                std::fill(y.begin(),y.end(),0.f);
+                for(auto& d:t.moves)y[d.vertex]=d.offset[1];
+                float dot=0,norm=0;size_t closing=0;
+                for(auto pair:pairs){
+                    float dy=y[pair.bottom]-y[pair.top];
+                    closing+=dy>.02f*pair.travel;
+                    dot+=dy*pair.travel;norm+=pair.travel*pair.travel;
+                }
+                float stroke=dot/norm;
+                if(!std::isfinite(stroke)||stroke<.02f||closing*3<pairs.size()*2)break;
+                if(b.group!=Shared){
+                    auto& other=p.lids[b.group==EyeL?1:0];
+                    if(std::any_of(other.begin(),other.end(),[&](auto pair){
+                        return std::abs(y[pair.bottom]-y[pair.top])>.2f*stroke*pair.travel;
+                    }))break;
+                }
+                t.group=b.group;t.layerStroke=stroke;
+            }
             p.terms.push_back(std::move(t));
         }
         return p;
@@ -356,20 +390,27 @@ inline size_t intersections(const Surface& s,const Points& points,bool tooth,flo
     }
     return n;
 }
-inline float closureLimit(const std::vector<Pair>& pairs,const Points& current,float value){
+template<class Sample>inline float lidLimit(const std::vector<Pair>& pairs,float value,Sample sample){
     if(pairs.empty()||pairs.size()>16)return 1;
     // A global average misses a short corner. Use a lower quantile, ignoring
     // isolated mismatches from eyelashes. Never increase the authored stroke.
     std::array<float,16> limits{};
     size_t n=0;float total=0,weight=0;
     for(auto p:pairs){
-        float gap=current[p.top][1]-current[p.bottom][1];
-        float ratio=value+gap/p.travel;
+        auto [gap,travel]=sample(p);
+        if(!(travel>.0001f*p.travel))continue;
+        float ratio=value+gap/travel;
         limits[n++]=ratio;
-        total+=ratio*p.travel*p.travel;weight+=p.travel*p.travel;
+        total+=ratio*travel*travel;weight+=travel*travel;
     }
+    if(n<5||!std::isfinite(total)||!std::isfinite(weight))return 1;
     std::sort(limits.begin(),limits.begin()+n);
     return std::clamp(std::min(total/weight,limits[n/5]),0.f,1.f);
+}
+inline float closureLimit(const std::vector<Pair>& pairs,const Points& current,float value){
+    return lidLimit(pairs,value,[&](Pair p){
+        return std::pair{current[p.top][1]-current[p.bottom][1],p.travel};
+    });
 }
 inline float soften(float amount,float cap,float full){
     if(cap>=full||amount<=0)return amount;
@@ -395,6 +436,7 @@ struct State {
     // Automatic smiles and half-blinks may already be compensated by the
     // closure formula. Compare only the sculpt against the same Basis strips.
     void measureStroke(){
+        lastGain=-1;
         shortened={};
         if(sculpt.empty())return;
         trial=plan.rest;
@@ -428,7 +470,7 @@ struct State {
             for(size_t j=0;j<plan.terms.size();j++){
                 auto& t=plan.terms[j];
                 // The blink's own starting weight is accounted for in solve().
-                if(t.group>=EyeL&&t.group<=Shared)continue;
+                if(t.group>=EyeL&&t.group<=Shared&&!t.layerStroke)continue;
                 float w=effectiveWeight(m.keys[t.key],base.weights,&base.enabled);
                 sculpt.push_back({j,w,w});
             }
@@ -482,6 +524,45 @@ struct State {
         }
         return lo;
     }
+    float blinkFactor(const Mesh& m,Group g,float gain){
+        auto& pairs=plan.lids[g-EyeL];
+        if(pairs.empty())return 1;
+        bool sculpted=shortened[g-EyeL];
+        float amount=0,largest=0,full=1;
+        size_t layers=0;
+        for(size_t j=0;j<weights.size();j++){
+            auto& t=plan.terms[j];if(t.group!=g)continue;
+            if(!t.layerStroke){
+                auto& key=m.keys[t.key];
+                full=std::min(1.f,key.high)-std::max(0.f,initialWeight(key));
+            }
+            if(contribution[j]<=0)continue;
+            float stroke=contribution[j]*(t.layerStroke?t.layerStroke:1.f);
+            amount+=stroke;largest=std::max(largest,stroke);++layers;
+        }
+        if((!sculpted&&layers<2)||!(amount>0))return 1;
+        // Use the actual combined movement at each strip. The primary can
+        // reach zero during a smile. Scale only the movable increments.
+        std::fill(delta.begin(),delta.end(),Vec3{});
+        for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0)
+            for(auto& d:plan.terms[j].moves)add(delta[d.vertex],d.offset,contribution[j]);
+        if(!sculpted){
+            // Preserve the original closed seam, including small overlaps.
+            // Only remove new excess from stacking, fading out at a solo key.
+            float factor=lidLimit(pairs,1.f,[&](Pair p){
+                float gap=pose[p.top][1]-pose[p.bottom][1];
+                float rest=plan.rest[p.top][1]-plan.rest[p.bottom][1];
+                float allowed=std::max(0.f,p.travel-rest)+.01f*p.travel;
+                return std::pair{gap+allowed,delta[p.bottom][1]-delta[p.top][1]};
+            });
+            return std::max(factor,largest/amount);
+        }
+        float cap=lidLimit(pairs,amount,[&](Pair p){
+            return std::pair{pose[p.top][1]-pose[p.bottom][1],
+                             (delta[p.bottom][1]-delta[p.top][1])/amount};
+        });
+        return soften(amount,cap,std::max(amount,full*std::min(gain,1.f)))/amount;
+    }
     void solve(const Mesh& m,float gain){
         changes.clear();
         if(std::none_of(contribution.begin(),contribution.end(),[](float x){return x>0;}))return;
@@ -497,13 +578,7 @@ struct State {
             float factor=1;
             Index only=0;
             if(g<=Shared){
-                auto& pairs=plan.lids[g-EyeL];if(pairs.empty())continue;
-                for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0){
-                    float rest=weights[j]-contribution[j];
-                    float room=std::max(0.f,closureLimit(pairs,pose,weights[j])-rest);
-                    float full=(std::min(1.f,m.keys[plan.terms[j].key].high)-rest)*std::min(gain,1.f);
-                    factor=soften(contribution[j],room,std::max(full,contribution[j]))/contribution[j];
-                }
+                factor=blinkFactor(m,Group(g),gain);
             }else{
                 if(plan.surface[g-Seal].samples.empty()&&(g!=Seal||plan.seam.empty()))continue;
                 std::fill(delta.begin(),delta.end(),Vec3{});
@@ -563,7 +638,7 @@ struct State {
             auto id=term.key;auto g=term.group;
             auto& k=m.keys[id];
             float value=effectiveWeight(k,out.weights,&out.enabled),amount=0;
-            if(g!=None&&(g>Shared||shortened[g-EyeL])&&value>0&&out.weights.contains(k.name)&&!cfg.manual.contains(k.name)&&
+            if(g!=None&&value>0&&out.weights.contains(k.name)&&!cfg.manual.contains(k.name)&&
                !row.manual.contains(k.name)&&!row.following.contains(k.name)&&!held(id))
                 amount=std::max(0.f,value-std::max(0.f,initialWeight(k)));
             if(value!=weights[j]||amount!=contribution[j])dirty=true;
