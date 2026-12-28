@@ -15,6 +15,7 @@
 #include "本机差分读取.hpp"
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
+#include "NPC差分.hpp"
 #include "组合接口.hpp"
 #include "同场表情.hpp"
 #include "编辑角色.hpp"
@@ -23,6 +24,8 @@
 #include <winrt/Windows.Data.Json.h>
 #include "键名资源.inc"
 #include <iostream>
+#include <iomanip>
+#include <sstream>
 #include <map>
 
 namespace {
@@ -40,6 +43,7 @@ template<class T> void add(Bytes& b, T v) { put(b, b.size(), v); }
 #include "test_scene_exit.inc"
 #include "test_vertex.inc"
 #include "test_placeholder.inc"
+#include "test_npc_alias.inc"
 void name(Bytes& b, const std::string& s) {
     add(b, uint16_t(s.size()));
     b.insert(b.end(), s.begin(), s.end());
@@ -1063,7 +1067,7 @@ int wmain(int argc, wchar_t** argv) {
         mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);mirrorLightTest();vertexPolicyTest();placeholderTest();
         sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest();adaptiveTest();visitorFitTest();
         baseLayerTest(); templateRestTest(); takeoverRestTest();
-        checksumCacheTest(argv[1]);indexedVertexTest();
+        checksumCacheTest(argv[1]);indexedVertexTest();npcAliasTest(argv[1]);
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();cadenceTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";

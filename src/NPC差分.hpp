@@ -2,6 +2,7 @@
 #include "运行状态.hpp"
 #include "NPC身份.hpp"
 #include <charconv>
+#include <fstream>
 #include <future>
 #include <chrono>
 #include <string_view>
@@ -43,6 +44,25 @@ inline uint64_t hash(const void* p,size_t n,uint64_t h=1469598103934665603ull){
 }
 inline uint64_t hashName(uint64_t content,int64_t material,View name){
     return hash(name.data(),name.size(),hash(&material,sizeof material,content));
+}
+// Older World Makeover names include the MRL3 timestamp. Newer names use
+// the source material bytes, or no material field for a packed resource.
+inline bool matchesName(uint64_t expected,uint64_t digest,View name,const fs::path& material,const FileStamp& stamp){
+    if(hashName(digest,stamp.modified.time_since_epoch().count(),name)==expected)return true;
+    if(!stamp.size){
+        if(fs::exists(material))return false; // Empty loose files are not packed resources.
+    }else{
+        if(stamp.size>64ull*1024*1024)return false;
+        std::ifstream in(material,std::ios::binary);
+        std::array<char,16384> block;
+        for(auto left=stamp.size;left;){
+            auto n=std::min<uintmax_t>(left,block.size());
+            if(!in.read(block.data(),static_cast<std::streamsize>(n)))return false;
+            digest=hash(block.data(),n,digest);
+            left-=n;
+        }
+    }
+    return hash(name.data(),name.size(),digest)==expected;
 }
 inline bool maskedCopy(std::span<const uint8_t> raw,std::span<const uint8_t> copy){
     if(raw.size()!=copy.size()||raw.size()<112||at<uint32_t>(raw,0)!=0x444f4d||at<uint16_t>(raw,4)!=237)return false;
@@ -97,8 +117,9 @@ inline PrivateFile resolveFile(const fs::path& native,const std::string& alias){
                 auto name=pathOf(sex,set,slot);
                 auto src=native/(name+".mod3");
                 auto st=stampOf(src);if(st.size!=entry.size)continue;
-                auto m=stampOf(native/(name+".mrl3"));
-                if(hashName(digest,m.modified.time_since_epoch().count(),name)!=expected)continue;
+                auto material=native/(name+".mrl3");
+                auto m=stampOf(material);
+                if(!matchesName(expected,digest,name,material,m))continue;
                 if(!result.path.empty()||!maskedCopy(readModelFile(src),copy))return {};
                 result={alias,name,entry,st,m,digest};
             }
