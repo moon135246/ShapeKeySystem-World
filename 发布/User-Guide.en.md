@@ -68,7 +68,7 @@ These controls scale the automatic expression signals. Custom rules that read th
 
 ## Adaptive expression correction (development build)
 
-This feature is on by default in development builds. The published 1.2.1 package predates it. Even when two outfits share a profile, the plugin estimates how far each eyelid can move from the shape of the face and the current expression. It eases the blink near the point where the lids would cross. This limit still applies if you raise **Blink strength**.
+This feature is on by default in development builds. The published 1.2.1 package predates it. After an outfit or face edit, the plugin checks how far each eye can close. It eases the blink only on a side where the edit has shortened that distance. Unchanged eyelids retain the profile’s blink strength, including during smiles and partial blinks. Pupil and highlight edits that leave the eyelid gap unchanged have no effect on this check. If one key closes both eyes, they share a single limit.
 
 If lips overlap, teeth push through a lip, or brows sink into the face, the plugin can ease lip pressure, lip rolls, chin raise or brow movement. It allows teeth to show through an open mouth. It adjusts only automatic contributions and preserves the authored face, manual weights and keys controlled by another plugin. Each check needs compatible keys and identifiable geometry. You may still see clipping, especially if it is present at rest.
 

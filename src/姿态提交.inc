@@ -23,7 +23,10 @@
                         auto held=[&](uint32_t key){
                             return mixed&&!snapshot->blends[mixed->first+key-1].owner.empty();
                         };
-                        fit.adjust(m,driven,*edit,config,profile->blinkPercent()*.01f,held);
+                        auto sculpt=[&](uint32_t key){
+                            return mixed&&!mixed->passive&&snapshot->blends[mixed->first+key-1].sculpt;
+                        };
+                        fit.adjust(m,driven,*edit,config,profile->blinkPercent()*.01f,held,sculpt);
                         for(auto c:fit.changes){
                             if(mixed){
                                 auto& k=snapshot->keys[mixed->first+c.key-1];

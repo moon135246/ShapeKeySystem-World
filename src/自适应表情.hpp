@@ -388,7 +388,25 @@ struct State {
     Points pose,delta,trial;
     std::vector<float> weights,contribution;
     std::vector<Change> changes;
+    struct Sculpt {size_t term;float base,current;};
+    std::vector<Sculpt> sculpt;
+    std::array<bool,3> shortened{};
     float lastGain=-1;
+    // Automatic smiles and half-blinks may already be compensated by the
+    // closure formula. Compare only the sculpt against the same Basis strips.
+    void measureStroke(){
+        shortened={};
+        if(sculpt.empty())return;
+        trial=plan.rest;
+        for(auto s:sculpt)if(s.current)
+            for(auto& d:plan.terms[s.term].moves)add(trial[d.vertex],d.offset,s.current);
+        if(!std::all_of(trial.begin(),trial.end(),valid))return;
+        for(size_t i=0;i<plan.lids.size();i++){
+            auto& pairs=plan.lids[i];
+            // Compare the same strips, tolerating 0.15% of the blink stroke.
+            shortened[i]=closureLimit(pairs,trial,0)+.0015f<closureLimit(pairs,plan.rest,0);
+        }
+    }
     void prepare(const Mesh& m,const RowSettings* row,const Control& cfg,uint64_t rev){
         if(rev==revision)return;
         Layout next;
@@ -403,6 +421,19 @@ struct State {
             weights.resize(plan.terms.size());contribution.resize(weights.size());
             delta.resize(plan.rest.size());trial.resize(delta.size());lastGain=-1;
         }
+        sculpt.clear();
+        if(row&&std::any_of(plan.lids.begin(),plan.lids.end(),[](const auto& p){return !p.empty();})){
+            InputPose rest;rest.mode="manual";rest.base=cfg.manual;
+            auto base=resolvePose(rest,row,cfg,0,&m);
+            for(size_t j=0;j<plan.terms.size();j++){
+                auto& t=plan.terms[j];
+                // The blink's own starting weight is accounted for in solve().
+                if(t.group>=EyeL&&t.group<=Shared)continue;
+                float w=effectiveWeight(m.keys[t.key],base.weights,&base.enabled);
+                sculpt.push_back({j,w,w});
+            }
+        }
+        measureStroke();
         revision=rev;
     }
     void atScale(float factor){
@@ -512,16 +543,27 @@ struct State {
     }
     // Caller supplies the already resolved, per-instance lease state. Never
     // feed corrections into native signals, presets, saved keys or smoothing.
-    template<class Held>void adjust(const Mesh& m,RowPose& out,const RowSettings& row,
-                                    const Control& cfg,float gain,Held held){
+    struct NoPreview {bool operator()(Index)const{return false;}};
+    template<class Held,class Fixed=NoPreview>
+    void adjust(const Mesh& m,RowPose& out,const RowSettings& row,
+                const Control& cfg,float gain,Held held,Fixed fixed={}){
         if(plan.terms.empty())return;
+        // Editor previews and fixed preset keys can change without a profile
+        // revision. Returning to Follow must also restore the original stroke.
+        bool changed=false;
+        for(auto& s:sculpt){
+            auto key=plan.terms[s.term].key;
+            float w=fixed(key)?effectiveWeight(m.keys[key],out.weights,&out.enabled):s.base;
+            if(s.current!=w){s.current=w;changed=true;}
+        }
+        if(changed)measureStroke();
         bool dirty=lastGain!=gain;
         for(size_t j=0;j<weights.size();j++){
             const auto& term=plan.terms[j];
             auto id=term.key;auto g=term.group;
             auto& k=m.keys[id];
             float value=effectiveWeight(k,out.weights,&out.enabled),amount=0;
-            if(g!=None&&value>0&&out.weights.contains(k.name)&&!cfg.manual.contains(k.name)&&
+            if(g!=None&&(g>Shared||shortened[g-EyeL])&&value>0&&out.weights.contains(k.name)&&!cfg.manual.contains(k.name)&&
                !row.manual.contains(k.name)&&!row.following.contains(k.name)&&!held(id))
                 amount=std::max(0.f,value-std::max(0.f,initialWeight(k)));
             if(value!=weights[j]||amount!=contribution[j])dirty=true;

@@ -3,6 +3,7 @@
 #include "NPC装备通道.hpp"
 
 namespace sks::combo {
+namespace studio {inline constexpr char player[]="WorldShapeKeys.Editor";}
 // Published snapshots contain no game-owned references. The worker alone resolves
 // a plan to RowPose. The public API only edits leases under the registry mutex.
 struct Lease {
@@ -39,7 +40,7 @@ struct Blend {
     Transition fade{};
     T token{},since{},last{};
     float from{},filtered{};
-    bool releasing{};
+    bool releasing{},sculpt{};
     U ramp{},shape{};
     void apply(WSK_Key& k,float base,const Target* aim,T now){
         const bool take=aim!=nullptr;
@@ -52,6 +53,8 @@ struct Blend {
             shape=returning?fade.curve:aim->fade.curve;
             if(take){
                 fade=aim->fade;token=aim->token;channel=aim->channel;owner=aim->owner;
+                // Preserve the source during fade-out, when channel is cleared.
+                sculpt=channel?channel->frames.empty()&&channel->signal.empty():owner==studio::player;
             }else {channel=nullptr;token=0;}
             releasing=!take;
         }

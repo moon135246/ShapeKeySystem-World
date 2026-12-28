@@ -63,7 +63,6 @@ inline void atomicSave(const fs::path& path,const S& data,bool local){
         DeleteFileW(temp.c_str());throw std::runtime_error("cannot save");
     }
 }
-inline constexpr char player[]="WorldShapeKeys.Editor";
 enum Id {
     Who=600,Refresh,Scan,Filter,List,Detail,Live,Weight,Precise,Apply,Follow,Initial,All,Take,
     Config,Load,Select,Groups,Options,Scale,Choose,Off,Return,Title,GroupName,OptionName,

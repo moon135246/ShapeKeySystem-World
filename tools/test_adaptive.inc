@@ -73,6 +73,94 @@ void adaptiveTest(){
         m.keys.pop_back();
         check(close(value(run(peer,1,15)),.7f),"unmarked mesh keeps correction");
     }
+    // Both sides have a live detail layer that already closes the residual gap.
+    // Only a persistent change in the available stroke may enable the limiter.
+    {
+        Mesh eyes{};eyes.relative=true;eyes.count=64;eyes.stride=12;
+        eyes.neutral.resize(eyes.count*eyes.stride);
+        for(auto name:{"basis","left","right","detail","pinL","pinR","trim","translate"}){
+            auto& k=eyes.keys.emplace_back();k.name=name;k.mask=-1;k.high=1;
+        }
+        eyes.keys[4].low=-1;
+        for(uint32_t i=0;i<64;i++){
+            auto s=i/32;auto upper=i%32<16;
+            put(eyes.neutral,12*i,Vec3{float(i%16)*.2f+5*s,upper?1.f:0.f,0});
+            eyes.keys[1+s].rows.push_back({i,{0,upper?-.8f:.2f,0}});
+            if(upper){
+                eyes.keys[3].rows.push_back({i,{0,-.25f,0}});
+                eyes.keys[4+s].rows.push_back({i,{0,-.2f,0}});
+            }
+            eyes.keys[6].rows.push_back({i,{.5f,0,-.1f}});
+            eyes.keys[7].rows.push_back({i,{0,.1f,0}});
+        }
+        RowSettings settings;settings.bindings={{"left",BlinkL},{"right",BlinkR},{"detail",HalfL}};
+        Control control;InputPose live;live.face=true;live.available.set();live.mode="auto";
+        live.signals[BlinkL]=live.signals[BlinkR]=.75f;live.signals[HalfL]=1;
+        fit::State actor,otherActor;
+        auto verify=[&](fit::State& state,uint64_t rev,bool l,bool r){
+            live.base=control.manual;
+            auto p=resolvePose(live,&settings,control,0,&eyes);
+            state.prepare(eyes,&settings,control,rev);
+            state.adjust(eyes,p,settings,control,1,[](uint32_t){return false;});
+            auto expected=[](float x,bool shortened){return shortened?x>0&&x<=.5501f:x==.75f;};
+            check(expected(p.weights.at("left"),l)&&expected(p.weights.at("right"),r)
+                  &&p.weights.at("detail")==1,"independent sculpted lid strokes");
+        };
+        verify(actor,1,false,false);
+        settings.manual={{"trim",1.f},{"translate",1.f},{"pinL",-1.f},{"pinR",.001f}};
+        verify(actor,2,false,false);
+        settings.manual={{"pinL",1.f}};
+        verify(actor,3,true,false);
+        settings.manual.clear();settings.following["pinR"]=1;
+        verify(otherActor,3,false,true);
+        verify(actor,4,false,true);
+        settings.following.clear();verify(actor,5,false,false);
+        control.manual["pinL"]=1;verify(actor,6,true,false);
+        settings.manual["pinL"]=0;verify(actor,7,false,false);
+        // Same rendered weights, different provenance. Pinning the detail
+        // counts as a sculpt, releasing it restores the automatic expression.
+        control.manual.clear();settings.manual={{"detail",1.f}};
+        auto detail=[&](uint64_t rev){
+            live.base.clear();actor.prepare(eyes,&settings,control,rev);
+            auto p=resolvePose(live,&settings,control,0,&eyes);
+            actor.adjust(eyes,p,settings,control,1,[](uint32_t){return false;});
+            return p.weights.at("left");
+        };
+        check(detail(8)<.75f,"pinned detail");
+        settings.manual.clear();check(detail(9)==.75f,"released detail cache");
+        // Change the source while keeping exactly the same final weights.
+        combo::Blend blend;
+        WSK_Key key{};key.high=1;
+        auto preview=[&](const combo::Target* aim,uint64_t tick){
+            blend.apply(key,1,aim,tick);
+            auto p=resolvePose(live,&settings,control,0,&eyes);
+            p.weights["detail"]=key.current;
+            actor.adjust(eyes,p,settings,control,1,
+                [&](uint32_t k){return k==3&&!blend.owner.empty();},
+                [&](uint32_t k){return k==3&&blend.sculpt;});
+            return p.weights.at("left");
+        };
+        combo::Target slider{combo::studio::player,nullptr,1,1,{0,100,0},1};
+        check(preview(&slider,10)<.75f&&preview(nullptr,20)<.75f&&preview(nullptr,120)==.75f,"editor fade and release");
+        combo::Channel fixed,track,signal;
+        track.frames={{0u,1.f},{10u,0.f}};signal.signal="blink";
+        combo::Target preset{"preset",&fixed,1};
+        check(preview(&preset,130)<.75f,"fixed preset sculpt");
+        preset.channel=&track;
+        check(preview(&preset,140)==.75f,"animation is not a sculpt");
+        preset.channel=&signal;
+        check(preview(&preset,150)==.75f,"driver is not a sculpt");
+        preset.channel=nullptr;
+        check(preview(&preset,160)==.75f,"external value is not an editor slider");
+        // A single key for both eyes has just one available stroke.
+        auto& both=eyes.keys[1].rows;
+        both.insert(both.end(),eyes.keys[2].rows.begin(),eyes.keys[2].rows.end());
+        settings.bindings.erase("right");
+        settings.bindings["left"]=catalog::ruleBase+catalog::lookup("mmd","まばたき");
+        check(detail(10)==.75f&&!actor.plan.lids[2].empty(),"shared blink on original face");
+        settings.manual={{"pinL",1.f},{"pinR",1.f}};
+        check(detail(11)<.75f,"shared blink on sculpted face");
+    }
     // Direct depth fixture. Face at z=0, a tooth behind it and an eyebrow in front.
     fit::State s;s.plan.unit=1;
     s.pose={{0,-.1f,0},{0,.1f,0},{-1,-1,0},{1,-1,0},{0,1,0},{0,0,.1f},{0,0,-.1f}};
