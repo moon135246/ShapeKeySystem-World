@@ -37,13 +37,16 @@ inline Layout identify(const Mesh& m,const RowSettings& row,const Control& confi
         // Respect that mesh's authored stroke without disabling facial contacts.
         if(k.name=="---Avatar Blink Fix---"&&linked::noDelta(m,i))authoredBlink=true;
         auto it=row.bindings.find(k.name);
-        if(it==row.bindings.end()||it->second<0||row.suppressed.contains(k.name)||k.parent==i)continue;
+        if(it==row.bindings.end()||it->second<0||row.suppressed.contains(k.name)||k.parent==i||linked::noDelta(m,i))continue;
         int ch=it->second;
-        auto responds=[&](int axis){
+        auto responds=[&](int axis,int gate=-1){
             if(ch<catalog::ruleBase)return ch==axis?1.f:0.f;
             if(size_t(ch-catalog::ruleBase)>=std::size(catalog::rules))return 0.f;
-            FaceValues v{};v[axis]=1;
-            return catalog::formulaValue(catalog::rules[ch-catalog::ruleBase].formula,v);
+            int f=catalog::rules[ch-catalog::ruleBase].formula;
+            FaceValues v{};float baseline=0;
+            if(gate>=0){v[gate]=1;baseline=catalog::formulaValue(f,v);}
+            v[axis]=1;
+            return std::max(0.f,catalog::formulaValue(f,v)-baseline);
         };
         auto seed=[&](Index& dst,int j,float value){
             if(value>best[j]&&!k.rows.empty()){best[j]=value;dst=i;}
@@ -55,11 +58,12 @@ inline Layout identify(const Mesh& m,const RowSettings& row,const Control& confi
         else if(responds(PressL)||responds(PressR)||responds(RollTopL)||responds(RollTopR)||
                 responds(RollBottomL)||responds(RollBottomR)||responds(ChinUp))group=Seal;
         else{
-            // Some smile lids only respond when a blink is present. A layer
-            // needs a separate primary blink to identify the eyelid margins.
-            int axis=catalog::layerChannel(ch);
+            // Probe gated layers as well as direct channels. A smile alone
+            // must never turn a mouth binding into an eyelid candidate.
             auto detail=[&](int s){
-                return axis==JoyL+s||responds(JoyL+s)||responds(HalfL+s)||responds(SquintL+s);
+                return responds(JoyL+s)||responds(HalfL+s)||responds(SquintL+s)||
+                    responds(CheekLiftL+s)||responds(LidLiftL+s)||
+                    responds(JoyL+s,BlinkL+s)||responds(LidLiftL+s,SmileL+s);
             };
             bool l=detail(0),r=detail(1);
             if(l||r){group=l&&r?Shared:l?EyeL:EyeR;layer=true;}
@@ -86,7 +90,14 @@ inline bool valid(Vec3 p){
     return true;
 }
 struct Motion {Index vertex;Vec3 offset;};
-struct Term {Index key;Group group;std::vector<Motion> moves;float layerStroke{};};
+struct Term {
+    Index key;Group group;std::vector<Motion> moves;
+    float layerStroke{},rightStroke{}; // second stroke only for a detail shared by two independent lids
+    float stroke(Group eye)const{
+        if(rightStroke&&eye==EyeR)return rightStroke;
+        return layerStroke?layerStroke:1.f;
+    }
+};
 struct Plan {
     std::array<std::vector<Pair>,3> lids;
     std::vector<Pair> seam;
@@ -309,22 +320,34 @@ struct Builder {
             if(t.moves.empty())continue;
             if((moves+=t.moves.size())>450000)return {};
             for(auto b:layout.driven)if(i==b.key){
-                if(!b.layer){t.group=b.group;break;}
-                const auto& pairs=p.lids[b.group-EyeL];
-                if(pairs.empty())break;
+                if(!b.layer){
+                    // Do not fold an unmeasured primary into a shared detail.
+                    if(b.group>Shared||(b.group>=EyeL&&!p.lids[b.group-EyeL].empty()))t.group=b.group;
+                    break;
+                }
                 // Project onto the primary's measured stroke. Reject tiny
                 // motions, isolated corners and keys that move both eyes
                 // despite being bound to just one side.
                 std::fill(y.begin(),y.end(),0.f);
                 for(auto& d:t.moves)y[d.vertex]=d.offset[1];
-                float dot=0,norm=0;size_t closing=0;
-                for(auto pair:pairs){
-                    float dy=y[pair.bottom]-y[pair.top];
-                    closing+=dy>.02f*pair.travel;
-                    dot+=dy*pair.travel;norm+=pair.travel*pair.travel;
+                auto project=[&](const std::vector<Pair>& pairs){
+                    float dot=0,norm=0;size_t closing=0;
+                    for(auto pair:pairs){
+                        float dy=y[pair.bottom]-y[pair.top];
+                        closing+=dy>.02f*pair.travel;
+                        dot+=dy*pair.travel;norm+=pair.travel*pair.travel;
+                    }
+                    if(!(norm>0)||closing*3<pairs.size()*2)return 0.f;
+                    float stroke=dot/norm;
+                    return std::isfinite(stroke)&&stroke>=.02f?stroke:0.f;
+                };
+                if(b.group==Shared&&p.lids[2].empty()){
+                    float l=project(p.lids[0]),r=project(p.lids[1]);
+                    if(l&&r){t.group=Shared;t.layerStroke=l;t.rightStroke=r;}
+                    break;
                 }
-                float stroke=dot/norm;
-                if(!std::isfinite(stroke)||stroke<.02f||closing*3<pairs.size()*2)break;
+                float stroke=project(p.lids[b.group-EyeL]);
+                if(!stroke)break;
                 if(b.group!=Shared){
                     auto& other=p.lids[b.group==EyeL?1:0];
                     if(std::any_of(other.begin(),other.end(),[&](auto pair){
@@ -524,27 +547,32 @@ struct State {
         }
         return lo;
     }
-    float blinkFactor(const Mesh& m,Group g,float gain){
+    struct Stroke {
+        float separate{},shared{};
+        float target(float factor)const{return (separate+shared)*factor;}
+    };
+    float blinkFactor(const Mesh& m,Group g,float gain,Stroke& stroke){
         auto& pairs=plan.lids[g-EyeL];
         if(pairs.empty())return 1;
         bool sculpted=shortened[g-EyeL];
         float amount=0,largest=0,full=1;
         size_t layers=0;
         for(size_t j=0;j<weights.size();j++){
-            auto& t=plan.terms[j];if(t.group!=g)continue;
+            auto& t=plan.terms[j];if(t.group!=g&&!t.rightStroke)continue;
             if(!t.layerStroke){
                 auto& key=m.keys[t.key];
                 full=std::min(1.f,key.high)-std::max(0.f,initialWeight(key));
             }
             if(contribution[j]<=0)continue;
-            float stroke=contribution[j]*(t.layerStroke?t.layerStroke:1.f);
-            amount+=stroke;largest=std::max(largest,stroke);++layers;
+            float move=contribution[j]*t.stroke(g);
+            (t.rightStroke?stroke.shared:stroke.separate)+=move;
+            amount+=move;largest=std::max(largest,move);++layers;
         }
         if((!sculpted&&layers<2)||!(amount>0))return 1;
         // Use the actual combined movement at each strip. The primary can
         // reach zero during a smile. Scale only the movable increments.
         std::fill(delta.begin(),delta.end(),Vec3{});
-        for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0)
+        for(size_t j=0;j<weights.size();j++)if((plan.terms[j].group==g||plan.terms[j].rightStroke)&&contribution[j]>0)
             for(auto& d:plan.terms[j].moves)add(delta[d.vertex],d.offset,contribution[j]);
         if(!sculpted){
             // Preserve the original closed seam, including small overlaps.
@@ -563,6 +591,25 @@ struct State {
         });
         return soften(amount,cap,std::max(amount,full*std::min(gain,1.f)))/amount;
     }
+    // A bilateral squint has one weight, even when the two blink keys are
+    // independent. Solve both sides on the same input before changing either.
+    std::array<float,3> lidFactors(const Mesh& m,float gain){
+        Stroke sides[2]{};
+        std::array<float,3> factor{1,1,1};
+        for(int s=0;s<2;s++)factor[s]=blinkFactor(m,Group(EyeL+s),gain,sides[s]);
+        // Keep the less constrained eye's share where possible. The common
+        // motion cannot exceed either target even with its solo keys at zero.
+        float shared=std::max(factor[0],factor[1]);
+        for(int s=0;s<2;s++)if(sides[s].shared>0)
+            shared=std::min(shared,sides[s].target(factor[s])/sides[s].shared);
+        for(int s=0;s<2;s++){
+            auto a=sides[s];
+            if(a.separate>0&&a.shared>0&&shared!=factor[s])
+                factor[s]=std::clamp((a.target(factor[s])-shared*a.shared)/a.separate,0.f,1.f);
+        }
+        factor[2]=shared;
+        return factor;
+    }
     void solve(const Mesh& m,float gain){
         changes.clear();
         if(std::none_of(contribution.begin(),contribution.end(),[](float x){return x>0;}))return;
@@ -574,11 +621,15 @@ struct State {
             if(weights[j])for(auto& d:t.moves)add(pose[d.vertex],d.offset,weights[j]);
         }
         if(!std::all_of(pose.begin(),pose.end(),valid))return;
+        const bool coupled=active[Shared]&&plan.lids[2].empty();
+        std::array<float,3> factors{};
+        if(coupled)factors=lidFactors(m,gain);
         for(int g=EyeL;g<Groups;g++)if(active[g]){
             float factor=1;
             Index only=0;
             if(g<=Shared){
-                factor=blinkFactor(m,Group(g),gain);
+                Stroke stroke;
+                factor=coupled?factors[g-EyeL]:blinkFactor(m,Group(g),gain,stroke);
             }else{
                 if(plan.surface[g-Seal].samples.empty()&&(g!=Seal||plan.seam.empty()))continue;
                 std::fill(delta.begin(),delta.end(),Vec3{});

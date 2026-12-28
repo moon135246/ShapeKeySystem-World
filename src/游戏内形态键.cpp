@@ -11,6 +11,7 @@
 #include "面板方案.hpp"
 #include "独立快捷键.hpp"
 #include "组合接口.hpp"
+#include "同场表情.hpp"
 #include "组合编辑.hpp"
 #include "表情镜同步.hpp"
 #include "装备姿态读取.hpp"
@@ -37,8 +38,7 @@ void log(const std::string& s){
         std::ifstream f(settings);if(!f)return;
         try {check(f.peek()!=std::ifstream::traits_type::eof(),"empty control file");
             auto updated=parseControl(f);check(!f.bad()&&next==fs::last_write_time(settings),"control file changed");stamp=next;config=std::move(updated);started=Clock::now();
-            remoteControl={};remoteControl.signals=config.signals;
-            remoteControl.fitBlink=config.fitBlink;remoteControl.fitContact=config.fitContact;++controlVersion;
+            remoteControl=visitorControl(config);++controlVersion;
             {std::lock_guard guard(panel.lock);panel.control=std::make_shared<Control>(config);panel.resolve();}
             for(auto& slot:parts)for(auto& row:slot.active.rows)row.evaluated=false;lastMotion=UINT_MAX;log("mode "+config.mode);
         }catch(const std::exception& ex){badControlUntil=GetTickCount64()+2000;log(std::string("control error ")+ex.what());}

@@ -14,16 +14,7 @@
         if(v.bound&&v.worn==worn&&v.committed==saved&&v.lastControl==controlVersion)return;
         const auto mode=saved->mode.empty()?config.mode:saved->mode;
         const Outfit outfit(worn);
-        auto result=outfitDefaults(*saved,outfit,remoteControl,false);
-        result.mode=mode=="off"?"off":"auto";
-        for(auto i=result.rows.begin();i!=result.rows.end();){
-            auto& row=i->second;
-            if(std::none_of(outfit.rows.begin(),outfit.rows.end(),[&](const auto& r){return r.id==i->first;})){
-                i=result.rows.erase(i);continue;
-            }
-            if(v.subject.nonPlayer())row.tongueCue.reset();
-            ++i;
-        }
+        auto result=visitorProfile(*saved,outfit,remoteControl,v.subject.nonPlayer(),mode=="off");
         v.assignedScheme=outfit.defaultChoice(result);
         v.hasCues=!v.subject.nonPlayer()&&std::any_of(result.rows.begin(),result.rows.end(),[](auto& e){return e.second.tongueCue.has_value();});
         v.reusable=false;

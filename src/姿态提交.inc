@@ -17,32 +17,29 @@
                     auto& fit=row.correction;
                     const bool automatic=input.mode=="auto"&&input.face&&m.relative&&edit;
                     if(automatic)fit.prepare(m,edit,config,revision);
+                    bool corrected=false;
                     auto finish=[&](combo::Snapshot* snapshot){
-                        auto mixed=snapshot?snapshot->mix(i,m.ordinal,driven,edit,tick):nullptr;
-                        if(!automatic||fit.plan.terms.empty())return;
-                        auto held=[&](uint32_t key){
-                            return mixed&&!snapshot->blends[mixed->first+key-1].owner.empty();
-                        };
-                        auto sculpt=[&](uint32_t key){
-                            return mixed&&!mixed->passive&&snapshot->blends[mixed->first+key-1].sculpt;
-                        };
-                        fit.adjust(m,driven,*edit,config,profile->blinkPercent()*.01f,held,sculpt);
-                        for(auto c:fit.changes){
-                            if(mixed){
-                                auto& k=snapshot->keys[mixed->first+c.key-1];
-                                k.base=k.current=k.target=c.value;
-                            }
-                            if(!remote)input.corrected[id][m.keys[c.key].name]=c.value;
-                        }
+                        corrected=mixAndFit(snapshot,i,tick,m,driven,edit,config,profile->blinkPercent()*.01f,
+                                            automatic?&fit:nullptr);
                     };
                     if(actor.combination.id){
                         auto& db=combo::service();std::lock_guard guard(db.lock);
                         finish(db.lookup(actor.combination));
                     }else finish(nullptr);
-                    if(!remote&&automatic&&!row.correctionReported&&!fit.changes.empty()){
+                    if(corrected&&!remote)for(auto c:fit.changes)input.corrected[id][m.keys[c.key].name]=c.value;
+                    if(corrected&&!row.correctionReported){
                         row.correctionReported=true;
                         auto& pfit=fit.plan;
+                        std::string who=subject.nonPlayer()?(subject.character.cinematic()?"cinematic":"npc"):
+                            subject.peer()?"peer":subject.preview()?"preview":"local";
+                        if(subject.nonPlayer())who+=" id="+std::to_string(subject.character.number)+
+                            " generation="+std::to_string(actor.encounter);
+                        if(subject.peer())who+=" seat="+std::to_string((subject.record-subject.players-0x40)/0x740);
+                        auto c=fit.changes.front();
                         log("adaptive expression active slot="+std::to_string(i)+" mesh="+std::to_string(m.ordinal)+
+                            " actor="+who+" profile="+profile->blinkScope+
+                            " adjusted="+std::to_string(fit.changes.size())+" key="+std::to_string(c.key)+
+                            " value="+std::to_string(c.value)+
                             " lids="+std::to_string(pfit.lids[0].size())+"/"+std::to_string(pfit.lids[1].size())+
                             " shared="+std::to_string(pfit.lids[2].size())+" lips="+std::to_string(pfit.seam.size())+
                             " teeth="+std::to_string(pfit.surface[0].samples.size())+

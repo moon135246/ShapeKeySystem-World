@@ -16,6 +16,7 @@
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
 #include "组合接口.hpp"
+#include "同场表情.hpp"
 #include "编辑角色.hpp"
 #include <roapi.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -35,6 +36,7 @@ template<class T> void put(Bytes& b, size_t at, T v) {
 template<class T> void add(Bytes& b, T v) { put(b, b.size(), v); }
 #include "test_eyelids.inc"
 #include "test_adaptive.inc"
+#include "test_visitors.inc"
 #include "test_scene_exit.inc"
 #include "test_vertex.inc"
 #include "test_placeholder.inc"
@@ -988,7 +990,8 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
         mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);mirrorLightTest();vertexPolicyTest();placeholderTest();
-        sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest();adaptiveTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
+        sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest();adaptiveTest();visitorFitTest();
+        baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();cadenceTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
