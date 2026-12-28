@@ -278,6 +278,7 @@ struct Runtime : Driver {
         ~ScanScope(){r.inRosterScan=false;r.scanFiles.clear();}
     };
     ModelCache cache;uint64_t generation=0,lastReview=0,lastReload=0,lastCheck=0,lastReport=0;
+    fit::PlanCache fitCache;
     Retry deviceRetry;
     uint64_t writes=0,frames=0,submits=0,readbacks=0,cpuUs=0,gpuUs=0;
 

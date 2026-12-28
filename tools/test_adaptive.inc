@@ -29,9 +29,55 @@ void adaptiveTest(){
     auto value=[](const RowPose& p){return p.weights.at("closure");};
     auto close=[](float a,float b){return std::abs(a-b)<.0001f;};
     auto full=run(local,1,1);
-    check(close(value(full),.7f)&&local.plan.lids[0].size()>=5,"sculpted blink, parent and mask");
+    check(close(value(full),.7f)&&local.plan().lids[0].size()>=5,"sculpted blink, parent and mask");
     auto v=evaluate(m,full.weights,0,&full.enabled);
     check(close(at<float>(v,4),at<float>(v,16*12+4)),"actual closed seam");
+    {
+        fit::PlanCache pool;
+        auto source=std::make_shared<Mesh>(m);
+        source->keys[2].mute=true;
+        auto original=row,pinned=row;
+        pinned.manual["sculpt"]=1;
+        fit::State a,b,c;
+        a.prepare(*source,&original,cfg,1,&pool,source);
+        b.prepare(*source,&pinned,cfg,1,&pool,source);
+        check(a.geometry&&a.geometry==b.geometry&&!a.shortened[0]&&b.shortened[0],
+              "share geometry but measure sculpt for each owner");
+        auto sample=[&](fit::State& st,const RowSettings& settings,const char* extra,bool enabled){
+            auto p=resolvePose(in,&settings,cfg,0,source.get());
+            if(extra)p.weights[extra]=1;
+            if(enabled)p.enabled.insert("sculpt");
+            st.adjust(*source,p,settings,cfg,1,[](uint32_t){return false;});
+            return value(p);
+        };
+        check(close(sample(b,pinned,nullptr,false),.6f)&&sample(a,original,nullptr,false)==1,
+              "separate sculpt and output");
+        check(close(sample(b,pinned,"other",false),.5f)&&close(sample(b,pinned,"unknown",false),.6f)&&
+              close(sample(b,pinned,nullptr,false),.6f),"same-size substitution and key removal");
+        auto unmuted=*source;
+        unmuted.keys[4].mute=true;
+        auto different=std::make_shared<Mesh>(unmuted);
+        c.prepare(*different,&pinned,cfg,1,&pool,different);
+        check(c.geometry!=a.geometry,"new model with matching layout");
+        RowPose q;q.weights={{"closure",1.f},{"sculpt",1.f},{"other",1.f}};q.enabled.insert("sculpt");
+        for(bool enabled:{false,true,false}){
+            auto p=q;if(enabled)p.enabled.insert("other");
+            c.adjust(*different,p,pinned,cfg,1,[](uint32_t){return false;});
+            check(close(value(p),enabled?.5f:.6f),"enabled changes independently of weights");
+        }
+        original.bindings["closure"]=BlinkR;
+        a.prepare(*source,&original,cfg,2,&pool,source);
+        check(a.geometry&&a.geometry!=b.geometry,"same mesh different layout");
+        original.bindings["closure"]=BlinkL;
+        a.prepare(*source,&original,cfg,3,&pool,source);
+        check(a.geometry==b.geometry,"return to shared layout");
+        std::weak_ptr<const fit::Plan> weak=a.geometry;
+        a={};b={};check(weak.expired(),"pool must not retain unused geometry");
+        auto copy=std::make_shared<Mesh>(*different);
+        different.reset();
+        a.prepare(*copy,&pinned,cfg,1,&pool,copy);
+        check(a.geometry!=c.geometry&&pool.entries.size()==1,"expired source and plan eviction");
+    }
     check(value(run(local,.1f,1))==.1f&&value(run(local,.55f,1,false,.55f))==.55f,"weak gain");
     float last=0;
     for(int i=0;i<=100;i++){
@@ -157,7 +203,7 @@ void adaptiveTest(){
         both.insert(both.end(),eyes.keys[2].rows.begin(),eyes.keys[2].rows.end());
         settings.bindings.erase("right");
         settings.bindings["left"]=catalog::ruleBase+catalog::lookup("mmd","まばたき");
-        check(detail(10)==.75f&&!actor.plan.lids[2].empty(),"shared blink on original face");
+        check(detail(10)==.75f&&!actor.plan().lids[2].empty(),"shared blink on original face");
         settings.manual={{"pinL",1.f},{"pinR",1.f}};
         check(detail(11)<.75f,"shared blink on sculpted face");
     }
@@ -210,21 +256,36 @@ void adaptiveTest(){
         check(mix(.7f,.3f).at("closure")==.7f&&state.layout.driven.empty(),"authored smile");
     }
     // Direct depth fixture. Face at z=0, a tooth behind it and an eyebrow in front.
-    fit::State s;s.plan.unit=1;
+    auto fixture=std::make_shared<fit::Plan>();fixture->unit=1;
+    fit::State s;s.geometry=fixture;
     s.pose={{0,-.1f,0},{0,.1f,0},{-1,-1,0},{1,-1,0},{0,1,0},{0,0,.1f},{0,0,-.1f}};
     s.delta.resize(s.pose.size());s.trial.resize(s.pose.size());
-    s.plan.seam.push_back({0,1,1});
+    fixture->seam.push_back({0,1,1});
     s.delta[0][1]=-.3f;s.delta[1][1]=.1f;
     check(close(s.contact(fit::Seal),.5f),"lip crossing");
     s.pose[0][0]=1;check(s.contact(fit::Seal)==1,"separate lips");
-    auto& teeth=s.plan.surface[0];teeth.samples={5};teeth.faces={{2,3,4}};
-    auto& brow=s.plan.surface[1];brow.samples={6};brow.faces=teeth.faces;
+    auto& teeth=fixture->surface[0];teeth.samples={5};teeth.faces={{2,3,4}};
+    auto& brow=fixture->surface[1];brow.samples={6};brow.faces=teeth.faces;
     s.delta[5][2]=.3f;s.delta[6][2]=-.3f;
     for(auto g:{fit::Seal,fit::BrowL}){
         float scale=s.contact(g);check(scale>.59f&&scale<.67f,"depth contact");
     }
     s.delta[5][2]=.099f;check(s.contact(fit::Seal)<.01f,"near-flush tooth stays within tolerance");
     s.delta[5][2]=.05f;check(s.contact(fit::Seal)==1,"preexisting contact");
+    teeth.vertices={0,1,2,3,4,5};
+    check(s.cachedContact(fit::Seal)==1,"cached preexisting contact");
+    s.delta[5][2]=.3f;
+    check(s.cachedContact(fit::Seal)<.67f,"changed motion invalidates cached contact");
+    s.pose[2][2]=1;
+    check(s.cachedContact(fit::Seal)==1,"moving skin invalidates cached contact");
+    s.pose[2][2]=0;
+    // The second triangle is clear at both endpoints but covers the brow
+    // during the search. Culling just the endpoint faces would lose it.
+    for(auto pt:{Vec3{1,-1,.3f},Vec3{3,-1,.3f},Vec3{2,1,.3f}}){
+        s.pose.push_back(pt);s.delta.push_back({4,0,0});s.trial.push_back({});
+    }
+    brow.faces.push_back({7,8,9});
+    check(s.contact(fit::BrowL)<.5f,"moving occluder inside the swept interval");
     s.pose[5][0]=2;s.delta[5][2]=.3f;check(s.contact(fit::Seal)==1,"visible teeth");
     check(s.contact(fit::BrowR)==1,"independent brows");
     // Build a connected strip that opens into a mouth and a detached arch.

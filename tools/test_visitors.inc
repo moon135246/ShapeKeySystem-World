@@ -82,7 +82,7 @@ void visitorFitTest(){
     row.bindings["open"]=CheekLiftL;
     fitPose(5);
     auto layer=[&](uint32_t i){
-        return std::any_of(state.plan.terms.begin(),state.plan.terms.end(),[&](auto& t){return t.key==i&&t.layerStroke>0;});
+        return std::any_of(state.plan().terms.begin(),state.plan().terms.end(),[&](auto& t){return t.key==i&&t.layerStroke>0;});
     };
     check(layer(5)&&!layer(7)&&!layer(8),"gated lower lid, opening and isolated corner");
     // A local edit on the same outfit must never change remote geometry.

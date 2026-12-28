@@ -12,6 +12,7 @@ struct Pair {Index top,bottom;float travel;};
 struct Surface {
     std::vector<Index> samples;
     std::vector<std::array<Index,3>> faces;
+    std::vector<Index> vertices; // all inputs, including the lip seam
 };
 enum Group {None,EyeL,EyeR,Shared,Seal,BrowL,BrowR,Groups};
 struct Binding {
@@ -310,6 +311,14 @@ struct Builder {
             for(auto& tri:s.faces)for(auto& v:tri)pack(v);
         }
         if(p.rest.empty()||p.rest.size()>6000)return {};
+        for(size_t r=0;r<p.surface.size();r++){
+            auto& s=p.surface[r];
+            std::vector<bool> used(p.rest.size());
+            if(!r)for(auto pair:p.seam)used[pair.top]=used[pair.bottom]=true;
+            for(auto id:s.samples)used[id]=true;
+            for(auto face:s.faces)for(auto id:face)used[id]=true;
+            for(Index id=0;id<used.size();id++)if(used[id])s.vertices.push_back(id);
+        }
         size_t moves=0;
         std::vector<float> y(p.rest.size());
         for(Index i=1;i<mesh.keys.size();i++){
@@ -359,6 +368,25 @@ struct Builder {
             p.terms.push_back(std::move(t));
         }
         return p;
+    }
+};
+// One worker owns the pool. The aliasing mesh pointer identifies a particular
+// decoded model and submesh, never an outfit path or a reused game address.
+// The last actor releases the geometry even if the model stays in the file cache.
+struct PlanCache {
+    struct Entry {
+        std::weak_ptr<const Mesh> mesh;
+        Layout layout;
+        std::weak_ptr<const Plan> plan;
+    };
+    std::vector<Entry> entries;
+    std::shared_ptr<const Plan> get(const std::shared_ptr<const Mesh>& mesh,const Layout& layout){
+        std::erase_if(entries,[](const Entry& e){return e.plan.expired()||e.mesh.expired();});
+        for(auto& e:entries)if(e.mesh.lock()==mesh&&e.layout==layout)
+            if(auto plan=e.plan.lock())return plan;
+        auto plan=std::make_shared<const Plan>(Builder(*mesh).build(layout));
+        entries.push_back({mesh,layout,plan});
+        return plan;
     }
 };
 // Positive clearance means outside for a brow, inside for a tooth. A hole
@@ -448,12 +476,24 @@ struct Change {Index key;float value;};
 struct State {
     uint64_t revision=UINT64_MAX;
     Layout layout;
-    Plan plan;
+    std::shared_ptr<const Plan> geometry;
+    const Plan& plan()const{
+        static const Plan empty;
+        return geometry?*geometry:empty;
+    }
     Points pose,delta,trial;
     std::vector<float> weights,contribution;
     std::vector<Change> changes;
     struct Sculpt {size_t term;float base,current;};
     std::vector<Sculpt> sculpt;
+    std::vector<std::string> names,enabled;
+    std::vector<Index> dynamicTerms;
+    struct Contact {
+        Points pose,delta;
+        float scale=1;
+    };
+    std::array<Contact,3> contacts;
+    Surface candidates;
     std::array<bool,3> shortened{};
     float lastGain=-1;
     // Automatic smiles and half-blinks may already be compensated by the
@@ -462,6 +502,7 @@ struct State {
         lastGain=-1;
         shortened={};
         if(sculpt.empty())return;
+        const auto& plan=this->plan();
         trial=plan.rest;
         for(auto s:sculpt)if(s.current)
             for(auto& d:plan.terms[s.term].moves)add(trial[d.vertex],d.offset,s.current);
@@ -472,7 +513,8 @@ struct State {
             shortened[i]=closureLimit(pairs,trial,0)+.0015f<closureLimit(pairs,plan.rest,0);
         }
     }
-    void prepare(const Mesh& m,const RowSettings* row,const Control& cfg,uint64_t rev){
+    void prepare(const Mesh& m,const RowSettings* row,const Control& cfg,uint64_t rev,
+                 PlanCache* cache=nullptr,const std::shared_ptr<const Mesh>& source={}){
         if(rev==revision)return;
         Layout next;
         if(row&&m.relative&&m.count>=10&&!row->bindings.empty()&&(cfg.fitBlink||cfg.fitContact)){
@@ -480,12 +522,17 @@ struct State {
             std::erase_if(next.driven,[&](auto b){return b.group<=Shared?!cfg.fitBlink:!cfg.fitContact;});
         }
         if(layout!=next){
-            Plan fresh;
-            if(!next.driven.empty()&&next.driven.size()<=32)fresh=Builder(m).build(next);
-            layout=std::move(next);plan=std::move(fresh);
-            weights.resize(plan.terms.size());contribution.resize(weights.size());
-            delta.resize(plan.rest.size());trial.resize(delta.size());lastGain=-1;
+            std::shared_ptr<const Plan> fresh;
+            if(!next.driven.empty()&&next.driven.size()<=32)
+                fresh=cache&&source.get()==&m?cache->get(source,next):
+                    std::make_shared<const Plan>(Builder(m).build(next));
+            geometry=std::move(fresh);
+            layout=std::move(next);
+            contacts={};
         }
+        const auto& plan=this->plan();
+        weights.resize(plan.terms.size());contribution.resize(weights.size());
+        delta.resize(plan.rest.size());trial.resize(delta.size());
         sculpt.clear();
         if(row&&std::any_of(plan.lids.begin(),plan.lids.end(),[](const auto& p){return !p.empty();})){
             InputPose rest;rest.mode="manual";rest.base=cfg.manual;
@@ -504,7 +551,25 @@ struct State {
     void atScale(float factor){
         for(size_t i=0;i<pose.size();i++){trial[i]=pose[i];add(trial[i],delta[i],factor-1);}
     }
+    // Compare the actual deformed points, not channel names. Earlier eye or
+    // mouth corrections can alter a brow triangle even at constant brow input.
+    float cachedContact(Group g){
+        const auto& ids=plan().surface[g-Seal].vertices;
+        if(ids.empty())return contact(g);
+        auto& prev=contacts[g-Seal];
+        size_t i=0;
+        if(prev.pose.size()==ids.size()&&prev.delta.size()==ids.size()){
+            while(i<ids.size()&&prev.pose[i]==pose[ids[i]]&&prev.delta[i]==delta[ids[i]])++i;
+            if(i==ids.size())return prev.scale;
+        }
+        prev.pose.resize(ids.size());prev.delta.resize(ids.size());
+        for(;i<ids.size();i++){
+            prev.pose[i]=pose[ids[i]];prev.delta[i]=delta[ids[i]];
+        }
+        return prev.scale=contact(g);
+    }
     float contact(Group g){
+        const auto& plan=this->plan();
         float scale=1;
         if(g==Seal)for(auto p:plan.seam){
             auto a=p.top,b=p.bottom;
@@ -524,15 +589,36 @@ struct State {
         size_t n=intersections(region,scale<1?trial:pose,g==Seal,tolerance,hits);
         if(!n)return scale;
         atScale(0);
+        // During the search all points move along line segments between
+        // trial (0) and pose (1). Keep every triangle whose swept XY bounds
+        // overlap any possible hit. Preserve face order and the exact test.
+        float left=FLT_MAX,right=-FLT_MAX,bottom=FLT_MAX,top=-FLT_MAX;
+        for(size_t i=0;i<n;i++){
+            auto id=hits[i];
+            left=std::min({left,trial[id][0],pose[id][0]});
+            right=std::max({right,trial[id][0],pose[id][0]});
+            bottom=std::min({bottom,trial[id][1],pose[id][1]});
+            top=std::max({top,trial[id][1],pose[id][1]});
+        }
+        candidates.faces.clear();
+        for(auto face:region.faces){
+            auto outside=[&](auto test){
+                for(auto v:face)if(!test(trial[v])||!test(pose[v]))return false;
+                return true;
+            };
+            if(outside([&](auto& v){return v[0]<left;})||outside([&](auto& v){return v[0]>right;})||
+               outside([&](auto& v){return v[1]<bottom;})||outside([&](auto& v){return v[1]>top;}))continue;
+            candidates.faces.push_back(face);
+        }
         size_t kept=0;
         std::array<float,48> margin{};
         for(size_t i=0;i<n;i++){
-            float d=clearance(region,trial,hits[i],g==Seal);
+            float d=clearance(candidates,trial,hits[i],g==Seal);
             if(std::isfinite(d)&&d>=-tolerance){
                 // Use the same tolerance as the hit test. A near-flush sample
                 // can start just below zero. Do not deepen it or request a
                 // clearance that would require changing the sculpt itself.
-                float depth=-clearance(region,pose,hits[i],g==Seal);
+                float depth=-clearance(candidates,pose,hits[i],g==Seal);
                 margin[kept]=d<0?d:std::min({d*.3f,plan.unit*.01f,std::max(0.f,depth)*.3f});
                 hits[kept++]=hits[i];
             }
@@ -540,9 +626,15 @@ struct State {
         if(!kept)return scale;
         float lo=0,hi=scale;
         for(int step=0;step<7;step++){
-            float mid=(lo+hi)*.5f;atScale(mid);
+            float mid=(lo+hi)*.5f;
+            auto move=[&](Index id){trial[id]=pose[id];add(trial[id],delta[id],mid-1);};
+            if(kept+3*candidates.faces.size()>=pose.size())atScale(mid);
+            else{
+                for(size_t i=0;i<kept;i++)move(hits[i]);
+                for(auto face:candidates.faces)for(auto id:face)move(id);
+            }
             bool safe=true;
-            for(size_t i=0;i<kept;i++)if(clearance(region,trial,hits[i],g==Seal)<margin[i]){safe=false;break;}
+            for(size_t i=0;i<kept;i++)if(clearance(candidates,trial,hits[i],g==Seal)<margin[i]){safe=false;break;}
             (safe?lo:hi)=mid;
         }
         return lo;
@@ -552,6 +644,7 @@ struct State {
         float target(float factor)const{return (separate+shared)*factor;}
     };
     float blinkFactor(const Mesh& m,Group g,float gain,Stroke& stroke){
+        const auto& plan=this->plan();
         auto& pairs=plan.lids[g-EyeL];
         if(pairs.empty())return 1;
         bool sculpted=shortened[g-EyeL];
@@ -611,6 +704,7 @@ struct State {
         return factor;
     }
     void solve(const Mesh& m,float gain){
+        const auto& plan=this->plan();
         changes.clear();
         if(std::none_of(contribution.begin(),contribution.end(),[](float x){return x>0;}))return;
         pose=plan.rest;
@@ -635,7 +729,7 @@ struct State {
                 std::fill(delta.begin(),delta.end(),Vec3{});
                 for(size_t j=0;j<weights.size();j++)if(plan.terms[j].group==g&&contribution[j]>0)
                     for(auto& d:plan.terms[j].moves)add(delta[d.vertex],d.offset,contribution[j]);
-                factor=contact(Group(g));
+                factor=cachedContact(Group(g));
                 // Prefer reducing vertical travel alone when it also clears
                 // the whole brow. Keep the expression's angle if possible.
                 if(g!=Seal&&factor<1){
@@ -673,6 +767,7 @@ struct State {
     template<class Held,class Fixed=NoPreview>
     void adjust(const Mesh& m,RowPose& out,const RowSettings& row,
                 const Control& cfg,float gain,Held held,Fixed fixed={}){
+        const auto& plan=this->plan();
         if(plan.terms.empty())return;
         // Editor previews and fixed preset keys can change without a profile
         // revision. Returning to Follow must also restore the original stroke.
@@ -684,7 +779,14 @@ struct State {
         }
         if(changed)measureStroke();
         bool dirty=lastGain!=gain;
-        for(size_t j=0;j<weights.size();j++){
+        // Most meshes have hundreds of static sculpt keys but only a few
+        // animated ones. Compare the exact sorted names, never the map address.
+        // Muted keys also depend on enabled, even with no explicit weight.
+        const bool remap=lastGain<0||names.size()!=out.weights.size()||enabled.size()!=out.enabled.size()||
+            !std::equal(enabled.begin(),enabled.end(),out.enabled.begin())||
+            !std::equal(names.begin(),names.end(),out.weights.begin(),
+                [](const auto& name,const auto& item){return name==item.first;});
+        auto update=[&](Index j){
             const auto& term=plan.terms[j];
             auto id=term.key;auto g=term.group;
             auto& k=m.keys[id];
@@ -694,6 +796,18 @@ struct State {
                 amount=std::max(0.f,value-std::max(0.f,initialWeight(k)));
             if(value!=weights[j]||amount!=contribution[j])dirty=true;
             weights[j]=value;contribution[j]=amount;
+        };
+        if(remap){
+            names.clear();dynamicTerms.clear();
+            enabled.assign(out.enabled.begin(),out.enabled.end());
+            for(auto& [name,_]:out.weights)names.push_back(name);
+            for(Index j=0;j<weights.size();j++){
+                auto& k=m.keys[plan.terms[j].key];
+                if(k.mute?out.enabled.contains(k.name):out.weights.contains(k.name))dynamicTerms.push_back(j);
+                update(j); // also restore keys removed since the previous pose
+            }
+        }else{
+            for(auto j:dynamicTerms)update(j);
         }
         if(dirty){solve(m,gain);lastGain=gain;}
         for(auto c:changes)out.weights.at(m.keys[c.key].name)=c.value;

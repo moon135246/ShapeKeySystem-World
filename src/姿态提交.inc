@@ -16,7 +16,8 @@
                     auto driven=resolvePose(input,edit,config,tongueWeight(input,edit,id),&m);
                     auto& fit=row.correction;
                     const bool automatic=input.mode=="auto"&&input.face&&m.relative&&edit;
-                    if(automatic)fit.prepare(m,edit,config,revision);
+                    if(automatic&&fit.revision!=revision)
+                        fit.prepare(m,edit,config,revision,&fitCache,{p.model,&m});
                     bool corrected=false;
                     auto finish=[&](combo::Snapshot* snapshot){
                         corrected=mixAndFit(snapshot,i,tick,m,driven,edit,config,profile->blinkPercent()*.01f,
@@ -29,7 +30,7 @@
                     if(corrected&&!remote)for(auto c:fit.changes)input.corrected[id][m.keys[c.key].name]=c.value;
                     if(corrected&&!row.correctionReported){
                         row.correctionReported=true;
-                        auto& pfit=fit.plan;
+                        auto& pfit=fit.plan();
                         std::string who=subject.nonPlayer()?(subject.character.cinematic()?"cinematic":"npc"):
                             subject.peer()?"peer":subject.preview()?"preview":"local";
                         if(subject.nonPlayer())who+=" id="+std::to_string(subject.character.number)+
@@ -38,6 +39,7 @@
                         auto c=fit.changes.front();
                         log("adaptive expression active slot="+std::to_string(i)+" mesh="+std::to_string(m.ordinal)+
                             " actor="+who+" profile="+profile->blinkScope+
+                            " geometry_users="+std::to_string(fit.geometry.use_count())+
                             " adjusted="+std::to_string(fit.changes.size())+" key="+std::to_string(c.key)+
                             " value="+std::to_string(c.value)+
                             " lids="+std::to_string(pfit.lids[0].size())+"/"+std::to_string(pfit.lids[1].size())+

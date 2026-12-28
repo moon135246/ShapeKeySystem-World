@@ -29,7 +29,7 @@ inline bool mixAndFit(combo::Snapshot* snapshot,uint32_t part,uint64_t tick,cons
                       RowPose& pose,const RowSettings* row,const Control& control,float gain,
                       fit::State* state){
     auto mixed=snapshot?snapshot->mix(part,m.ordinal,pose,row,tick):nullptr;
-    if(!state||!row||state->plan.terms.empty()||(snapshot&&snapshot->noFaceInput))return false;
+    if(!state||!row||state->plan().terms.empty()||(snapshot&&snapshot->noFaceInput))return false;
     auto held=[&](uint32_t key){
         return mixed&&!snapshot->blends[mixed->first+key-1].owner.empty();
     };
