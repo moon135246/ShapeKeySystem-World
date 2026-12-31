@@ -18,6 +18,8 @@ int wmain(int argc,wchar_t** argv){
     printf("C ABI %08x table=%u actor=%u key=%u entry=%u edit=%u result=%u claim=%u signal=%u\n",
          api->abi,api->size,api->actorSize,api->keySize,api->entrySize,api->editSize,
          api->resultSize,api->claimSize,api->signalSize);
+    printf("features=%u WSK_EXTENDED_VALUE=%s\n",api->features,
+           (api->features&WSK_EXTENDED_VALUE)?"yes":"no");
     if(api->actors(NULL,0)!=WSK_UNAVAILABLE)return 6;
     puts("PASS ABI in standalone host");
     return 0;

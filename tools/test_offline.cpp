@@ -431,6 +431,12 @@ void npcEquipmentTest(){
     WSK_Edit e{};e.op=WSK_VALUE;e.key=2;e.value=1;WSK_Result result{};
     check(combo::applyEdit(snap,"Test",e,result,1)==WSK_UNAVAILABLE&&snap.leases.empty(),"blocked lease");
     e.key=1;result={};check(combo::applyEdit(snap,"Test",e,result,1)==WSK_PENDING,"allowed lease");
+    e.op=WSK_VALUE_EXT;e.value=-.5f;e.key=2;result={};
+    check(combo::applyEdit(snap,"Test",e,result,1)==WSK_UNAVAILABLE&&result.missing==1,
+          "extended edit bypassed NPC face restriction");
+    e.key=1;result={};
+    check(combo::applyEdit(snap,"Test",e,result,1)==WSK_PENDING&&result.value==-.5f&&snap.leases.size()==1,
+          "extended equipment edit or duplicate lease");
     for(bool ambiguous:{false,true}){
         combo::Snapshot none;none.actor.kind=WSK_CINEMATIC;
         if(ambiguous){none.add(cloth,2,"pl/test",1,2);none.add(cloth,2,"pl/test",1,2);}

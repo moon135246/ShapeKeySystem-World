@@ -1,6 +1,83 @@
+// Use the ABI table, including the public submit path (no panel privileges).
+void extendedLeaseTest(){
+    static_assert(WSK_ABI==0x00010000u&&WSK_EXTENDED_VALUE==512&&WSK_VALUE_EXT==5);
+    static_assert(WSK_VALUE==1&&WSK_GROUP==2&&WSK_PRESET==3&&WSK_INPUT==4);
+    auto api=combo::table(WSK_ABI,sizeof(WSK_API));
+    check(api&&(api->features&WSK_EXTENDED_VALUE),"missing extended value feature");
+    Mesh m{};m.relative=true;m.count=1;m.stride=12;m.neutral.resize(12);
+    m.keys.resize(5);
+    for(unsigned i=1;i<m.keys.size();++i){
+        auto& k=m.keys[i];k.name="shape"+std::to_string(i);k.high=1;k.mask=-1;
+    }
+    m.keys[1].rows.push_back({0,{2,0,0}});
+    m.keys[3].low=-.25f;m.keys[3].high=1.25f;
+    m.keys[4].low=m.keys[4].high=.5f;
+    Mesh time=m;time.relative=false;time.ordinal=1;time.keys.back().frame=1;
+    EquippedRow row{};row.part=2;row.mesh=&m;row.id={"pl/test",0};row.signature=meshSignature(m);
+    auto& actors=combo::service().actors;
+    WSK_Target t{71,11};
+    auto [it,created]=actors.try_emplace(t.id);check(created,"lease fixture id");
+    auto& a=it->second;a.actor.target=t;a.actor.kind=WSK_LOCAL;a.actor.status=WSK_OK;
+    a.add(m,2,row.id.first,1,2);a.add(time,2,row.id.first,1,2);a.initialize({});
+    auto edit=[](unsigned key,float value,unsigned op=WSK_VALUE_EXT){
+        WSK_Edit e{};e.op=op;e.key=key;e.value=value;e.ttlMs=60000;e.priority=25;return e;
+    };
+    WSK_Edit batch[]{edit(1,-20),edit(2,2,WSK_VALUE),edit(3,2),edit(4,-1),edit(5,3),
+                     edit(2,2,6),edit(1,std::numeric_limits<float>::infinity()),edit(0,2)};
+    WSK_Result results[std::size(batch)]{};
+    check(api->submit("AVM",t,batch,unsigned(std::size(batch)),results)==WSK_PARTIAL,"mixed edits");
+    const float bounds[]{-10,1,1.25f,.5f,1};
+    for(int i=0;i<5;++i)check(results[i].status==WSK_PENDING&&results[i].matched==1&&
+                              results[i].value==bounds[i],"extended admission or batch leak");
+    check(results[5].status==WSK_INVALID&&results[6].status==WSK_INVALID&&
+          results[7].status==WSK_NOT_FOUND&&api->claims(t,nullptr,0)==5,"invalid edit accepted");
+    check(api->release("AVM",t)==WSK_OK,"batch release");
+    auto send=[&](WSK_Edit e,int status,float value,const char* owner="AVM"){
+        WSK_Result r{};
+        check(api->submit(owner,t,&e,1,&r)==(status==WSK_CONFLICT?WSK_PARTIAL:WSK_OK)&&
+              r.status==status&&r.value==value,"single lease feedback");
+    };
+    auto claim=[&](float value,int status){
+        WSK_Claim c{};
+        check(api->claims(t,&c,1)==1&&c.op==WSK_VALUE&&c.key==1&&c.value==value&&
+              c.status==status&&!strcmp(c.owner,"AVM"),"extended claim address or status");
+    };
+    InputPose input;input.mode="auto";RowSettings panel;auto now=combo::tick();
+    auto frame=[&](float expected,unsigned dt=0){
+        now+=dt;a.begin(now);a.planFrame(input,now,-1);
+        auto p=resolvePose(input,&panel,{},0,&m);a.mix(2,0,p,&panel,now);
+        WSK_Key k{};check(api->get(t,1,&k)==WSK_OK&&k.low==0&&k.high==1&&k.current==expected,
+                          "extended key publication");
+        Bytes vb;evaluateInto(vb,m,p.weights,p.time,&p.enabled,nullptr,p.extended);
+        check(p.weight(m.keys[1])==expected&&at<float>(vb,0)==2*expected,"extended vertex");
+    };
+    auto e=edit(1,1.5f);e.enterMs=e.exitMs=100;
+    send(e,WSK_PENDING,1.5f);claim(1.5f,WSK_PENDING);frame(0);frame(.75f,50);
+    check(api->renew("AVM",t,60000)==WSK_OK,"extended renewal");
+    send(e,WSK_PENDING,1.5f);frame(1.5f,50);claim(1.5f,WSK_OK);
+    auto weak=edit(1,2,WSK_VALUE);weak.priority=1;
+    send(weak,WSK_CONFLICT,1,"Other");frame(1.5f);
+    check(api->release("Other",t)==WSK_OK,"release losing lease");
+    panel.manual["shape1"]=.25f;a.panelEdit(row,1,false);frame(.25f);
+    send(e,WSK_CONFLICT,1.5f);claim(1.5f,WSK_CONFLICT);
+    check(api->renew("AVM",t,60000)==WSK_OK,"held renewal");frame(.25f);
+    panel.manual.clear();frame(.25f);frame(1.5f,100);
+    send(edit(1,20),WSK_PENDING,10);frame(10);
+    send(edit(1,2,WSK_VALUE),WSK_PENDING,1);frame(1);claim(1,WSK_OK);
+    e=edit(1,-.5f);e.exitMs=100;send(e,WSK_PENDING,-.5f);frame(-.5f);claim(-.5f,WSK_OK);
+    auto drop=edit(1,0,WSK_VALUE);drop.release=1;send(drop,WSK_OK,0);
+    check(api->claims(t,nullptr,0)==0,"ordinary release missed extended write");
+    frame(-.5f);frame(-.25f,50);frame(0,50);
+    send(edit(1,-1,WSK_VALUE),WSK_PENDING,0);drop.op=WSK_VALUE_EXT;send(drop,WSK_OK,0);
+    check(api->claims(t,nullptr,0)==0,"extended release missed ordinary write");
+    actors.erase(it);
+    std::cout<<"PASS ABI 1 extended direct edit, mixed batch, bounds, claims, takeover, renewal, fade and release\n";
+}
+
 // A unit relative key may extrapolate on explicit edits. Neither an exported
 // rest, a legacy preset, nor an automatic signal is such an edit.
 void rangeTest(const fs::path& out){
+    extendedLeaseTest();
     InputPose input;input.mode="manual";
     for(int version:{0,1,2}){
         auto m=decodeModel(triangle(true,"shape",10.f,uint8_t(version))).meshes.front();

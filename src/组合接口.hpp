@@ -96,8 +96,12 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
     S name=readString(e.name),option=readString(e.option);
     if(!utf8(name)||!utf8(option)||!std::isfinite(e.value)||e.curve>WSK_STEP||e.enterMs>60000||
         e.exitMs>60000||e.ttlMs>60000||e.priority>100||e.release>1)return WSK_INVALID;
-    if(e.op<WSK_VALUE||e.op>WSK_INPUT)return WSK_INVALID;
-    Address id{e.op,e.op==WSK_VALUE?e.key:0,(e.op==WSK_GROUP||e.op==WSK_INPUT)?name:""};
+    // Range is a property of this write, never a second lease or a batch flag.
+    // Normalize before release, arbitration, panel handoff and claims.
+    const bool extendedValue=e.op==WSK_VALUE_EXT;
+    const U op=extendedValue?U(WSK_VALUE):e.op;
+    if(op<WSK_VALUE||op>WSK_INPUT)return WSK_INVALID;
+    Address id{op,op==WSK_VALUE?e.key:0,(op==WSK_GROUP||op==WSK_INPUT)?name:""};
     if(e.release){
         auto slot=a.leases.find(id);if(slot!=a.leases.end())slot->second.erase(owner);
         return WSK_OK;
@@ -105,15 +109,16 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
     if(a.actor.status<0)return a.actor.status;
     if(a.noFaceInput&&!a.equipment)return WSK_UNAVAILABLE;
     float value=e.value;
-    if(e.op==WSK_VALUE){
+    if(op==WSK_VALUE){
         if(!id.key||id.key>a.keys.size())return WSK_NOT_FOUND;
         auto& k=a.keys[id.key-1];
         if(blocked(k)){result.missing=1;return WSK_UNAVAILABLE;}
-        value=WeightRange{k.low,k.high}.limit(value,extended&&!(k.flags&WSK_ABSOLUTE));result.matched=1;
-    }else if(e.op==WSK_PRESET){
+        value=WeightRange{k.low,k.high}.limit(value,(extended||extendedValue)&&!(k.flags&WSK_ABSOLUTE));
+        result.matched=1;
+    }else if(op==WSK_PRESET){
         if(std::none_of(a.presets.begin(),a.presets.end(),[&](auto p){return p->name==name;}))return WSK_NOT_FOUND;
         option=name;value=1;
-    }else if(e.op==WSK_GROUP){
+    }else if(op==WSK_GROUP){
         auto p=a.selected(now);if(!p)return WSK_NOT_FOUND;
         auto g=named(p->groups,name);if(g==p->groups.end())return WSK_NOT_FOUND;
         if(!option.empty()){
@@ -231,7 +236,8 @@ inline int readSignals(WSK_Target t,WSK_Signal* items,U cap)noexcept{
 }
 inline const WSK_API* table(U abi,U size)noexcept{
     static const WSK_API api{WSK_ABI,sizeof(WSK_API),
-        WSK_RAW|WSK_TIME|WSK_SELECTION|WSK_LEASES|WSK_PER_ACTOR|WSK_SIGNALS|WSK_INSPECT|WSK_NPC_EQUIPMENT|WSK_INDEPENDENT_FACE,0,
+        WSK_RAW|WSK_TIME|WSK_SELECTION|WSK_LEASES|WSK_PER_ACTOR|WSK_SIGNALS|WSK_INSPECT|WSK_NPC_EQUIPMENT|WSK_INDEPENDENT_FACE|
+        WSK_EXTENDED_VALUE,0,
         sizeof(WSK_Actor),sizeof(WSK_Key),sizeof(WSK_Entry),sizeof(WSK_Edit),sizeof(WSK_Result),sizeof(WSK_Target),
         apiRevision,enumerate,list<WSK_Key>,list<WSK_Entry>,getKey,submit,
         [](const char* o,WSK_Target t,U ttl){return keep(o,t,ttl,false);},
