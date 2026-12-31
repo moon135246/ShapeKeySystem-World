@@ -8,7 +8,7 @@ struct MirrorMeter {
     struct Term {const Key* key{};float factor{};};
     std::array<Term,5> terms{};
     size_t support{};
-    bool composite{};
+    bool composite{},eye{};
     void add(size_t index,const Key& key,float factor){
         if(terms[index].key)return;
         for(auto& t:terms)if(t.key==&key)return;
@@ -22,8 +22,13 @@ struct MirrorMeter {
     }
     float read(const Weights& weights,const std::set<std::string>& enabled,const ExtendedKeys& extended={})const{
         float result=0;
-        for(auto& term:terms)if(term.key)
-            result+=term.factor*effectiveWeight(*term.key,weights,&enabled,extended);
+        for(auto& term:terms)if(term.key){
+            auto v=effectiveWeight(*term.key,weights,&enabled,extended);
+            // A composite sum saturates at full closure. If the primary
+            // itself has gone beyond it, display its actual travel instead.
+            if(eye && &term==&terms[0] && v>1)return v;
+            result+=term.factor*v;
+        }
         return composite?std::clamp(result,0.f,1.f):result;
     }
 };

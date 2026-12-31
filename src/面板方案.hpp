@@ -301,6 +301,7 @@ inline MeterKeys expressionMeters(const Mesh& mesh,const RowSettings* row,const 
 inline MirrorMeters mirrorMeters(const Mesh& mesh,const RowSettings* row,const Control& control){
     MirrorMeters out{};
     const auto keys=expressionMeters(mesh,row,control);
+    out[0].eye=out[1].eye=true;
     for(size_t j=0;j<keys.size();++j)if(keys[j])out[j].add(0,*keys[j],1);
     if(!mesh.relative||!row)return out;
     const bool mizuki=row->character=="mizuki";

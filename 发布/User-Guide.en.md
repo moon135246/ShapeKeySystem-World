@@ -68,6 +68,10 @@ These controls scale the automatic expression signals. Custom rules that read th
 
 ## Adaptive expression correction
 
+**Development build · Two-way blink correction** If the exported rest shape or a fixed sculpt widens the eye and several eyelid samples still show a gap at 1, the primary automatic blink gains a little extra travel near closure, up to **1.5**. The two sides are measured independently. A shared key stops when the first side reaches its limit. Smiles, partial blinks and squints count towards closure. Above 1 the mirror reports the actual primary blink weight.
+
+Setting blink strength below 100% disables the extra travel. A slight gap may remain when samples are unreliable, a corner has already closed or the model has custom limits. Automatic correction leaves manual edits, presets and external overrides intact and never triggers the manual range notice. Use **Follow** to resume automatic correction.
+
 Adaptive expression correction is on by default starting in 1.2.2. After an outfit or face edit, the plugin checks how far each eye can close. When a blink, smiling eyes, a partial blink or a squint move the same eyelid, the plugin scales their automatic contributions together to preserve the mix. If an edit shortens the eyelid’s travel, the plugin eases the motion near closure, even when a smile closes the eye on its own. On unedited eyes, the plugin only reduces excess overlap caused by two or more automatic movements. A single blink keeps its original strength. If one key closes both eyes, they share a single limit.
 
 Both built-in profiles and custom bindings use the movement of the mesh. A cheek or lower-lid raise participates only if it brings the eyelids closer together. When two independent blink keys share one squint key, the plugin measures the remaining travel on each side before adjusting the shared weight.
@@ -118,7 +122,7 @@ By default, relative keys with the same name on one actor's outfit share a row a
 
 The first manual edit outside 0–1 shows a notice once per game session. Dragging back into range before release, loading a model, restoring its initial weight or playing a saved preset leaves the notice available. Large weights can cause clipping, inverted faces or shading artifacts.
 
-Existing models work without re-export. Automatic expressions, authored rest weights, custom limits, fixed keys and absolute times keep their original behavior. A linked row uses the combined range. Expand it to adjust an individual 0–1 key when the linked range differs.
+Existing models work without re-export. Only [automatic blinks](#adaptive-expression-correction) can gain extra travel. Other automatic expressions, authored rest weights, custom limits, fixed keys and absolute times keep their original behavior. A linked row uses the combined range. Expand it to adjust an individual 0–1 key when the linked range differs.
 
 Before downgrading, move personal presets with unsupported directives (`group+`, `key+`, `track+` or `map+`) out of the preset folder. Remove `extended_range` from `control.txt` if the older build lacks support. Older plugins may clamp saved profile weights to the model range.
 

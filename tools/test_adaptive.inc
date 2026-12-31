@@ -35,13 +35,52 @@ void adaptiveTest(){
         row.manual["sculpt"]=1.5f;
         check(close(value(run(extended,1,1)),.4f),"extended sculpt did not shorten blink");
         row.manual["sculpt"]=-.5f;
-        check(close(value(run(extended,1,2)),1.f),"negative sculpt retained stale blink limit");
+        check(close(value(run(extended,1,2)),1.2f),"negative sculpt retained stale blink limit");
         row.manual["closure"]=1.5f;
         check(close(value(run(extended,1,3)),1.5f),"manual closure was auto-corrected");
         row.manual.clear();
     }
     auto v=evaluate(m,full.weights,0,&full.enabled);
     check(close(at<float>(v,4),at<float>(v,16*12+4)),"actual closed seam");
+    {
+        fit::State wide;
+        row.manual["sculpt"]=-.75f;
+        float last=0;
+        for(int i=0;i<=100;i++){
+            float w=i*.01f;auto p=run(wide,w,1);float actual=p.weight(m.keys[1]);
+            check(actual>=last&&actual<=1.3001f&&(i>70||close(w,actual)),"late smooth blink");
+            last=actual;
+        }
+        auto peak=run(wide,1,1);
+        auto hud=mirrorMeters(m,&row,cfg);hud[0].add(1,m.keys[4],.2f);
+        check(close(last,1.3f)&&close(hud[0].read(peak.weights,peak.enabled,peak.extended),1.3f),"extended mirror blink");
+        VertexKeys cache;Bytes vertices;
+        evaluateInto(vertices,m,peak.weights,0,&peak.enabled,&cache,peak.extended);
+        check(close(at<float>(vertices,4),at<float>(vertices,16*12+4)),"cached rendered seam");
+        check(close(value(run(wide,.9f,1,false,.9f)),.9f)&&close(value(run(wide,1,1,true)),1.f)&&
+              close(value(run(wide,1,1)),1.3f),"reduced gain, lease and follow");
+        row.manual["sculpt"]=-2;
+        check(close(value(run(wide,1,2)),1.5f),"automatic hard ceiling");
+        row.manual["closure"]=1.8f;check(close(value(run(wide,1,3)),1.8f),"manual above automatic ceiling");
+        row.manual.erase("closure");
+        m.keys[1].high=1.12f;check(close(value(run(wide,1,4)),1.12f),"custom maximum");
+        m.keys[1].high=1;
+        cfg.fitBlink=false;check(close(value(run(wide,1,5)),1),"disabled upward correction");
+        cfg.fitBlink=true;
+        row.manual["sculpt"]=0;check(close(value(run(wide,1,6)),1),"normal after widening");
+        row.manual.clear();
+        auto authored=m;authored.keys[2].low=-1;authored.keys[2].value=-.5f;
+        auto sample=[&](Mesh& mesh){
+            fit::State local;local.prepare(mesh,&row,cfg,1);
+            auto p=resolvePose(in,&row,cfg,0,&mesh);
+            local.adjust(mesh,p,row,cfg,1,[](uint32_t){return false;});
+            return p.weight(mesh.keys[1]);
+        };
+        check(close(sample(authored),1.2f),"exported widened eye");
+        for(auto& d:authored.keys[2].rows)d.v[2]=3;
+        check(close(sample(authored),1),"unreliable depth match");
+        std::cout<<"PASS bidirectional blink, initial sculpt, gain, cap, follow, render seam and mirror peak\n";
+    }
     {
         fit::PlanCache pool;
         auto source=std::make_shared<Mesh>(m);
@@ -190,6 +229,19 @@ void adaptiveTest(){
                   &&p.weights.at("detail")==1,"independent sculpted lid strokes");
         };
         verify(actor,1,false,false);
+        {
+            fit::State wider;
+            live.signals[BlinkL]=live.signals[BlinkR]=1;live.signals[HalfL]=0;
+            settings.manual["pinL"]=-1;
+            auto p=resolvePose(live,&settings,control,0,&eyes);
+            wider.prepare(eyes,&settings,control,10);wider.adjust(eyes,p,settings,control,1,[](uint32_t){return false;});
+            check(close(p.weight(eyes.keys[1]),1.2f)&&close(p.weight(eyes.keys[2]),1),"independent wider left lid");
+            live.signals[HalfL]=1;
+            p=resolvePose(live,&settings,control,0,&eyes);
+            wider.adjust(eyes,p,settings,control,1,[](uint32_t){return false;});
+            check(p.weight(eyes.keys[1])<=1&&p.weight(eyes.keys[3])<=1,"no stacked overshoot");
+            settings.manual.clear();live.signals[BlinkL]=live.signals[BlinkR]=.75f;
+        }
         settings.manual={{"trim",1.f},{"translate",1.f},{"pinL",-1.f},{"pinR",.001f}};
         verify(actor,2,false,false);
         settings.manual={{"pinL",1.f}};
@@ -243,6 +295,11 @@ void adaptiveTest(){
         check(detail(10)==.75f&&!actor.plan().lids[2].empty(),"shared blink on original face");
         settings.manual={{"pinL",1.f},{"pinR",1.f}};
         check(detail(11)<.75f,"shared blink on sculpted face");
+        live.signals[BlinkL]=live.signals[BlinkR]=1;live.signals[HalfL]=0;
+        settings.manual={{"pinL",-1.f},{"pinR",0.f}};
+        check(close(detail(12),1),"shared blink protects normal side");
+        settings.manual["pinR"]=-.5f;
+        check(close(detail(13),1.1f),"shared blink stops at earlier contact");
     }
     // Shape names are arbitrary. The smile can close the eye by itself,
     // the half layer contributes a quarter stroke and the fourth key opens it.

@@ -2,6 +2,7 @@
 // Headless D3D11, synthetic data only. No game, loader, swap chain or hooks.
 #define NOMINMAX
 #include "DX11顶点.hpp"
+#include "自适应表情.hpp"
 #include <iostream>
 using namespace sks;
 using namespace sks::instance;
@@ -41,6 +42,40 @@ struct Device {
     }
 };
 #include "test_mirror_light.inc"
+void extendedBlink(Device& a){
+    Mesh m{};m.relative=true;m.count=32;m.stride=16;m.neutral.resize(m.count*m.stride);
+    m.keys.resize(3);for(auto& k:m.keys){k.high=1;k.mask=-1;}
+    m.keys[1].name="blink";m.keys[2].name="open";m.keys[2].value=.5f;
+    for(unsigned i=0;i<m.count;++i){
+        Vec3 pos{float(i%16)*.2f,i<16?1.f:0.f,0};
+        memcpy(m.neutral.data()+i*m.stride,&pos,sizeof(pos));
+        m.keys[1].rows.push_back({i,{0,i<16?-.8f:.2f,0}});
+        if(i<16)m.keys[2].rows.push_back({i,{0,.5f,0}});
+    }
+    auto vb=a.make(D3D11_BIND_VERTEX_BUFFER,D3D11_USAGE_DEFAULT,m.neutral);
+    auto ib=a.make(D3D11_BIND_INDEX_BUFFER,D3D11_USAGE_IMMUTABLE,Bytes(24));
+    Route r{};r.stride=m.stride;r.bytes=r.id.size=UINT(m.neutral.size());r.id.indexBytes11=24;
+    r.id.vertex11=vb.Get();r.id.index11=ib.Get();r.bindings=std::make_shared<Bindings>();
+    auto& g=r.bindings->stream11;g=std::make_shared<Stream>();r.bindings->offset11=g->add(m);
+    g->capture(vb.Get(),ib.Get(),r.id);check(a.prepare(*g),"blink stream");g->approved=1;
+    RowSettings row;row.bindings["blink"]=BlinkL;
+    InputPose input;input.mode="auto";input.face=true;input.available.set();
+    fit::State state;state.prepare(m,&row,{},1);
+    VertexKeys index;
+    for(float signal:{0.f,.5f,1.f,0.f}){
+        input.signals[BlinkL]=signal;
+        auto p=resolvePose(input,&row,{},0,&m);
+        state.adjust(m,p,row,{},1,[](uint32_t){return false;});
+        auto bytes=std::make_shared<Bytes>();
+        evaluateInto(*bytes,m,p.weights,p.time,&p.enabled,&index,p.extended);
+        r.pose11=bytes;++r.serial11;g->apply(a.ctx.Get(),r);
+        auto out=a.read(g->output.Get());
+        float expected=signal==1?0:1.25f-signal;
+        check(out==*bytes&&std::abs(at<float>(out,4)-at<float>(out,16*m.stride+4)-expected)<1.e-5f,
+              "main DX11 blink readback");
+    }
+    std::cout<<"PASS automatic 1.25 blink, DX11 draw stream seam and release\n";
+}
 void exercise(Device& a,Device& other,D3D11_USAGE usage){
     Bytes bytes(1024);for(size_t i=0;i<bytes.size();i++)bytes[i]=uint8_t(7*i+5);
     auto vb=a.make(D3D11_BIND_VERTEX_BUFFER,usage,bytes);
@@ -128,6 +163,7 @@ int main(){
         check(warp.open(D3D_DRIVER_TYPE_WARP)&&other.open(D3D_DRIVER_TYPE_WARP),"WARP unavailable");
         auto run=[&](Device& a){
             mirrorResolve(a);
+            extendedBlink(a);
             for(auto mode:{D3D11_USAGE_DEFAULT,D3D11_USAGE_IMMUTABLE,D3D11_USAGE_DYNAMIC}){
                 exercise(a,other,mode);check(reserved==0,"stream lifetime");
             }

@@ -502,6 +502,59 @@ inline float soften(float amount,float cap,float full){
     return knee+(amount-knee)/(1+t*(full-cap)/(cap-knee));
 }
 struct Change {Index key;float value;};
+// Measure only the displacement added to the authored closed seam. Strips
+// selected on Basis can contain a deliberate gap (lashes) or slight overlap.
+// Neither is evidence that an unmodified eye needs a longer blink.
+inline constexpr float blinkCeiling=1.5f;
+inline float gap(const Points& points,Pair p){
+    return (points[p.top][1]-points[p.bottom][1])/p.travel;
+}
+inline float extraStroke(const Plan& plan,size_t side,const Points& sculpt,const Points& motion){
+    const auto& pairs=plan.lids[side];
+    if(pairs.size()<5||pairs.size()>16)return 0;
+    std::array<float,16> need{};
+    size_t n=0;
+    float safe=blinkCeiling-1;
+    float lo=1e6f,hi=-1e6f;
+    auto aligned=[&](Pair p,float weight){
+        auto at=[&](int axis){
+            return sculpt[p.top][axis]-sculpt[p.bottom][axis]+
+                weight*(motion[p.top][axis]-motion[p.bottom][axis]);
+        };
+        return dist2(at(0),at(2))<=.0625f*p.travel*p.travel;
+    };
+    for(auto p:pairs){
+        float base=gap(plan.rest,p),open=gap(sculpt,p);
+        if(!std::isfinite(open)||!std::isfinite(base))return 0;
+        // Even the earliest contact limits the extrapolation. Never deepen
+        // an existing overlap, including at an asymmetric corner.
+        safe=std::min(safe,open-std::min(1.f,base));
+        if(std::abs(base-1)>.08f||!aligned(p,1))continue;
+        need[n++]=open-base;
+        float x=plan.rest[p.top][0];lo=std::min(lo,x);hi=std::max(hi,x);
+    }
+    if(n<5||n*5<pairs.size()*4||safe<=.005f)return 0;
+    std::sort(need.begin(),need.begin()+n);
+    // A single wandering lash does not qualify. Require a coherent opening
+    // on most strips and stop at the typical authored seam or first contact.
+    if(need[n/3]<.015f)return 0;
+    float extra=std::min(safe,need[(n-1)/2]);
+    size_t reliable=0;
+    int support[2]{};
+    for(auto p:pairs){
+        // Reject vertical matches that would slide apart sideways or in depth.
+        if(std::abs(gap(plan.rest,p)-1)>.08f||!aligned(p,1)||!aligned(p,1+extra))continue;
+        ++reliable;
+        if(side==Shared-EyeL){
+            float x=plan.rest[p.top][0];
+            if(x<lo+.45f*(hi-lo))++support[0];
+            if(x>hi-.45f*(hi-lo))++support[1];
+        }
+    }
+    if(reliable<5||reliable*5<pairs.size()*4)return 0;
+    if(side==Shared-EyeL&&std::min(support[0],support[1])<3)return 0;
+    return extra;
+}
 struct State {
     uint64_t revision=UINT64_MAX;
     Layout layout;
@@ -524,12 +577,14 @@ struct State {
     std::array<Contact,3> contacts;
     Surface candidates;
     std::array<bool,3> shortened{};
+    std::array<float,3> extra{};
     float lastGain=-1;
     // Automatic smiles and half-blinks may already be compensated by the
     // closure formula. Compare only the sculpt against the same Basis strips.
     void measureStroke(){
         lastGain=-1;
         shortened={};
+        extra={};
         if(sculpt.empty())return;
         const auto& plan=this->plan();
         trial=plan.rest;
@@ -540,6 +595,13 @@ struct State {
             auto& pairs=plan.lids[i];
             // Compare the same strips, tolerating 0.15% of the blink stroke.
             shortened[i]=closureLimit(pairs,trial,0)+.0015f<closureLimit(pairs,plan.rest,0);
+            if(shortened[i]||pairs.empty())continue;
+            for(auto& t:plan.terms)if(t.group==EyeL+i&&!t.layerStroke){
+                std::fill(delta.begin(),delta.end(),Vec3{});
+                for(auto& d:t.moves)delta[d.vertex]=d.offset;
+                extra[i]=extraStroke(plan,i,trial,delta);
+                break;
+            }
         }
     }
     void prepare(const Mesh& m,const RowSettings* row,const Control& cfg,uint64_t rev,
@@ -732,6 +794,42 @@ struct State {
         factor[2]=shared;
         return factor;
     }
+    // Called after the existing joint shortening pass. Only the automatic
+    // primary may take up the remaining gap. Detail weights stay untouched.
+    void finishBlink(const Mesh& m,Group eye,float gain){
+        const auto& p=plan();
+        const auto side=eye-EyeL;
+        float budget=extra[side];
+        if(!(budget>0)||gain<.99999f)return;
+        size_t primary=weights.size();
+        float amount=0;
+        for(size_t j=0;j<weights.size();j++){
+            auto& t=p.terms[j];
+            if((t.group!=eye&&!t.rightStroke)||contribution[j]<=0)continue;
+            if(!t.layerStroke)primary=j;
+            amount+=contribution[j]*t.stroke(eye);
+        }
+        if(primary==weights.size())return;
+        auto& t=p.terms[primary];auto& k=m.keys[t.key];
+        if(std::any_of(changes.begin(),changes.end(),[&](auto c){return c.key==t.key;}))return;
+        WeightRange range{k.low,k.high};
+        if(!range.unit()&&k.high<=1)return;
+        float full=1-std::max(0.f,initialWeight(k));
+        if(!(full>0)||weights[primary]>1)return;
+        float phase=std::min({1.f,gain,amount/full});
+        if(phase<=.7f)return;
+        auto smooth=[](float v){v=std::clamp(v,0.f,1.f);return v*v*(3-2*v);};
+        budget*=smooth((phase-.7f)/.3f)*smooth(contribution[primary]/(.2f*full));
+        // Recheck the actual combined pose, after smile, squint, held keys
+        // and the other eye. Leave room for the still-open part of the blink.
+        for(auto pair:p.lids[side])
+            budget=std::min(budget,gap(pose,pair)+std::max(0.f,1-gap(p.rest,pair))-(1-phase)*full);
+        auto bounds=range.expanded(2);
+        float result=std::min({weights[primary]+budget,blinkCeiling,bounds.high});
+        if(!(result>weights[primary]+1e-5f))return;
+        changes.push_back({t.key,result});
+        for(auto& d:t.moves)add(pose[d.vertex],d.offset,result-weights[primary]);
+    }
     void solve(const Mesh& m,float gain){
         const auto& plan=this->plan();
         changes.clear();
@@ -789,6 +887,7 @@ struct State {
                 for(auto& d:plan.terms[j].moves)add(pose[d.vertex],d.offset,-remove);
             }
         }
+        for(int g=EyeL;g<=Shared;g++)if(active[g]&&extra[g-EyeL]>0)finishBlink(m,Group(g),gain);
     }
     // Caller supplies the already resolved, per-instance lease state. Never
     // feed corrections into native signals, presets, saved keys or smoothing.
@@ -839,7 +938,11 @@ struct State {
             for(auto j:dynamicTerms)update(j);
         }
         if(dirty){solve(m,gain);lastGain=gain;}
-        for(auto c:changes)out.weights.at(m.keys[c.key].name)=c.value;
+        for(auto c:changes){
+            auto& name=m.keys[c.key].name;
+            out.weights.at(name)=c.value;
+            if(c.value>1)out.allowExtension(name,c.value);
+        }
     }
 };
 }

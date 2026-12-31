@@ -8,7 +8,7 @@ Give your modded character the same blinks, mouth movements, and gaze as your hu
 
 [Install and open](#1-install-and-open-the-plugin) · [Try a blink](#2-try-a-blink) · [FAQ](#4-frequently-asked-questions) · [Mod authors](#for-mod-authors) · [Release history](#release-history)
 
-**Development build · Extended shape key range** In **Expression** or **Sculpt**, click **Range 0 ~ 1** to switch to −1…2 or −10…10. Group strength, rules and animations also accept negative values and values above 1. The first manual edit outside 0–1 shows a notice once per game session. Automatic expressions keep their existing limits. Existing models work without re-export. This change is pending release. [Preview and save](发布/User-Guide.en.md#extended-shape-key-range-development-build)
+**Development build · Extended shape key range** In **Expression** or **Sculpt**, click **Range 0 ~ 1** to switch to −1…2 or −10…10. Group strength, rules and animations also accept negative values and values above 1. The first manual edit outside 0–1 shows a notice once per game session. If a wider eye still has a gap at full closure, automatic blinks can extend up to 1.5. Other automatic expressions keep their existing limits. Existing models work without re-export. This change is pending release. [Preview and save](发布/User-Guide.en.md#extended-shape-key-range-development-build)
 
 **New in 1.2.2** Automatic expressions adapt to the face in each outfit. Blinks and smiles are evaluated together to reduce clipping around the eyelids. The plugin also checks the lips, teeth and brows. NPCs and other hunters keep their own expressions while sharing reusable geometry data. [Settings and limitations](发布/User-Guide.en.md#adaptive-expression-correction)
 
