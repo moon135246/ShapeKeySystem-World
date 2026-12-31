@@ -50,10 +50,10 @@
                     bool off=input.mode=="off"||(subject.nonPlayer()&&!input.face&&
                         !(actor.combination.id&&actor.mounted.noFaceInput&&row.equipmentChannel));
                     if(row.evaluated&&off==row.off&&(off||(m.relative?
-                        row.previous==driven.weights&&row.enabled==driven.enabled:row.time==driven.time)))continue;
+                        row.previous==driven.weights&&row.enabled==driven.enabled&&row.extended==driven.extended:row.time==driven.time)))continue;
                     if(off)row.scratch=m.neutral;
-                    else evaluateInto(row.scratch,m,driven.weights,driven.time,&driven.enabled,&row.vertexKeys);
-                    row.previous=std::move(driven.weights);row.enabled=std::move(driven.enabled);
+                    else evaluateInto(row.scratch,m,driven.weights,driven.time,&driven.enabled,&row.vertexKeys,driven.extended);
+                    row.previous=std::move(driven.weights);row.enabled=std::move(driven.enabled);row.extended=std::move(driven.extended);
                     row.time=driven.time;row.evaluated=true;row.off=off;
                     if(row.scratch==row.last)continue;
                     ops.push_back({&actor,i,&row,p.stream11?CopyOp{}:row.stage(p.vb.Get(),row.scratch),slot.epoch,revision});

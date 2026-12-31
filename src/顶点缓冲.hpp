@@ -139,7 +139,7 @@ struct Region {
     VertexKeys vertexKeys;
     bool correctionReported=false;
     MirrorMeters meters{}; // Same immutable mesh lifetime as Region::mesh.
-    Weights previous;std::set<std::string> enabled;
+    Weights previous;std::set<std::string> enabled;ExtendedKeys extended;
     float time=0;bool evaluated=false,off=false;
     CopyOp probe(ID3D12Resource* vb)const{return {readback,0,vb,offset(),mesh->neutral.size()};}
     Bytes mappedRead(Transfer& ctx){

@@ -30,6 +30,16 @@ void adaptiveTest(){
     auto close=[](float a,float b){return std::abs(a-b)<.0001f;};
     auto full=run(local,1,1);
     check(close(value(full),.7f)&&local.plan().lids[0].size()>=5,"sculpted blink, parent and mask");
+    {
+        fit::State extended;
+        row.manual["sculpt"]=1.5f;
+        check(close(value(run(extended,1,1)),.4f),"extended sculpt did not shorten blink");
+        row.manual["sculpt"]=-.5f;
+        check(close(value(run(extended,1,2)),1.f),"negative sculpt retained stale blink limit");
+        row.manual["closure"]=1.5f;
+        check(close(value(run(extended,1,3)),1.5f),"manual closure was auto-corrected");
+        row.manual.clear();
+    }
     auto v=evaluate(m,full.weights,0,&full.enabled);
     check(close(at<float>(v,4),at<float>(v,16*12+4)),"actual closed seam");
     {

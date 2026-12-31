@@ -8,6 +8,8 @@ Give your modded character the same blinks, mouth movements, and gaze as your hu
 
 [Install and open](#1-install-and-open-the-plugin) · [Try a blink](#2-try-a-blink) · [FAQ](#4-frequently-asked-questions) · [Mod authors](#for-mod-authors) · [Release history](#release-history)
 
+**Development build · Extended shape key range** In **Expression** or **Sculpt**, click **Range 0 ~ 1** to switch to −1…2 or −10…10. Negative weights reverse the deformation. Weights above 1 extend it. Existing models work without re-export. This change is pending release. [Preview and save](发布/User-Guide.en.md#extended-shape-key-range-development-build)
+
 **New in 1.2.2** Automatic expressions adapt to the face in each outfit. Blinks and smiles are evaluated together to reduce clipping around the eyelids. The plugin also checks the lips, teeth and brows. NPCs and other hunters keep their own expressions while sharing reusable geometry data. [Settings and limitations](发布/User-Guide.en.md#adaptive-expression-correction)
 
 **DX11 and DX12** One package supports both. The plugin follows the game's renderer setting. Restart the game after changing the DirectX 12 option. Keep your existing models and presets. [Test coverage and log entries (Chinese)](docs/VALIDATION.md#114--dx11)

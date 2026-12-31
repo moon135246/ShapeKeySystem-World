@@ -47,6 +47,7 @@ struct Channel {
     int native=-1,cameraSlot=-1;
     U period=0,curve=0;
     std::vector<std::pair<U,float>> frames;
+    bool extended=false;
 };
 // @set uses a concrete member path as an anchor, keeping old exact and global WSK1 selectors intact.
 inline bool linkedChannel(const Channel& c){return c.part==-1&&c.signature=="@set"&&c.path!="*";}
@@ -104,6 +105,8 @@ inline Preset parse(const S& bytes){
             auto word=[&](int cap=64){S a;check(bool(f>>std::quoted(a))&&utf8(a,cap)&&!a.empty(),"bad text");return a;};
             auto num=[&](float lo,float hi){float a;check(bool(f>>a)&&std::isfinite(a)&&lo<=a&&a<=hi,"bad number");return a;};
             auto integer=[&](int lo,int hi){int i;check(bool(f>>i)&&i>=lo&&i<=hi,"bad integer");return i;};
+            const bool expanded=type=="key+"||type=="track+"||type=="map+";
+            if(expanded)type.pop_back();
             if(p.name.empty()){
                 check(type=="WSK1","missing WSK1");p.name=word();p.scope=word();p.bind=canonical(word(256));p.priority=integer(0,100);
                 check(p.scope=="all"||p.scope=="local"||p.scope=="peer"||p.scope=="npc"||p.scope=="cinema"||
@@ -127,7 +130,7 @@ inline Preset parse(const S& bytes){
             }else if(type=="any"&&o)o->any=true;
             else if((type=="key"||type=="track"||type=="map")&&o){
                 check(++nKeys<=4096,"channel limit");
-                auto& c=o->keys.emplace_back();c.part=integer(-1,faceSlot);c.path=canonical(word(256));c.signature=word(192);c.key=word();
+                auto& c=o->keys.emplace_back();c.extended=expanded;c.part=integer(-1,faceSlot);c.path=canonical(word(256));c.signature=word(192);c.key=word();
                 if(c.signature=="@set")check(linkedChannel(c),"invalid linked selector");
                 if(type=="key")c.amount=num(-1e8f,1e8f);
                 if(type=="map"){

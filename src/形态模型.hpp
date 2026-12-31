@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <set>
 #include <stdexcept>
@@ -206,6 +207,27 @@ inline Model decodeModel(std::span<const uint8_t> b,bool maskedNpc=false) {
 }
 inline Model load(const std::filesystem::path& path) {return decodeModel(readModelFile(path));}
 using Weights=std::map<std::string,float>;
+// Leave the per-pose tree unallocated on the normal automatic path.
+using ExtendedKeys=std::optional<std::set<std::string>>;
+// A 0..1 relative key carries a unit displacement, even on older exports.
+// Only explicit edits can extrapolate it. Preserve authored limits, locked
+// keys, defaults and absolute evaluation times.
+struct WeightRange {
+    float low,high;
+    bool unit()const{return low==0&&high==1;}
+    bool outside(float v)const{return v<low||v>high;}
+    WeightRange expanded(int mode)const{
+        if(!mode||!unit())return *this;
+        return mode==1?WeightRange{-1,2}:WeightRange{-10,10};
+    }
+    float limit(float v,bool extend=false)const{
+        auto bounds=expanded(extend?2:0);
+        return std::clamp(v,bounds.low,bounds.high);
+    }
+    float resolve(const std::string& name,float v,const ExtendedKeys& extended)const{
+        return outside(v)?limit(v,extended&&extended->contains(name)):v;
+    }
+};
 inline void apply(Bytes& vb, const Mesh& m, const Key& key, int mask, float weight) {
     for(const auto& d:key.rows) {
         auto p=vb.data()+size_t(d.index)*m.stride; Vec3 v; memcpy(v.data(),p,12);
@@ -267,10 +289,10 @@ inline void finish(Bytes& vb,const Mesh& m,const std::vector<Vec3>& offsets){
 inline float initialWeight(const Key& k){
     return k.mute?0.f:std::clamp(k.value,k.low,k.high);
 }
-inline float effectiveWeight(const Key& k,const Weights& weights,const std::set<std::string>* enabled){
+inline float effectiveWeight(const Key& k,const Weights& weights,const std::set<std::string>* enabled,const ExtendedKeys& extended={}){
     if(k.mute&&(!enabled||!enabled->contains(k.name)))return 0;
     auto it=weights.find(k.name);
-    return std::clamp(it==weights.end()?k.value:it->second,k.low,k.high);
+    return it==weights.end()?std::clamp(k.value,k.low,k.high):WeightRange{k.low,k.high}.resolve(k.name,it->second,extended);
 }
 // Owned by one Region for the lifetime of its immutable mesh. Cache the
 // selection in file order, never a pointer into a transient weight map.
@@ -313,7 +335,7 @@ struct VertexKeys {
     }
 };
 inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float time,
-                         const std::set<std::string>* enabled,VertexKeys* selection=nullptr){
+                         const std::set<std::string>* enabled,VertexKeys* selection=nullptr,const ExtendedKeys& extended={}){
     vb=m.neutral;
     std::vector<Vec3> normals;
     auto blend=[&](const Key& key,int mask,float w,bool shade=true){
@@ -330,11 +352,11 @@ inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float ti
             for(auto e:index->keys){
                 const auto& k=m.keys[e.key];
                 if(k.mute&&(!enabled||!enabled->contains(k.name)))continue;
-                relative(k,std::clamp(e.value<0?k.value:index->values[e.value],k.low,k.high));
+                relative(k,e.value<0?std::clamp(k.value,k.low,k.high):WeightRange{k.low,k.high}.resolve(k.name,index->values[e.value],extended));
             }
         }else for(size_t i=1;i<m.keys.size();++i){
             const auto& k=m.keys[i];
-            if(k.parent!=i)relative(k,effectiveWeight(k,weights,enabled));
+            if(k.parent!=i)relative(k,effectiveWeight(k,weights,enabled,extended));
         }
     } else {
         const auto& ks=m.keys;

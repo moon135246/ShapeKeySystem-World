@@ -295,6 +295,17 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
         int cy=(r.top+r.bottom)/2,half=(thumb.right-thumb.left)/2,x=thumb.left+half;
         RECT track{std::max(px(3),half),cy-px(2),r.right-std::max(px(3),half),cy+px(2)};
         fill(dc,track,tone.edge);auto used=track;used.right=std::clamp(x,int(track.left),int(track.right));
+        int ticks=int(SendMessageW(control,TBM_GETRANGEMAX,0,0));
+        if((id==Slider||id==studio::Weight)&&ticks>1000){
+            // Signed distance from neutral. Reference strokes mark 0 and 1.
+            int zero=ticks==3000?1000:10000;
+            auto mark=[&](int pos){
+                int tx=track.left+MulDiv(track.right-track.left,pos,ticks);
+                line(dc,tx,cy-px(6),tx,cy+px(5),tone.muted);return tx;
+            };
+            used.left=mark(zero);mark(zero+1000);
+            if(used.left>used.right)std::swap(used.left,used.right);
+        }
         if(enabled)fill(dc,used,tone.brass);
         for(int i=0;i<=20;++i){int tx=track.left+MulDiv(track.right-track.left,i,20);line(dc,tx,cy+px(5),tx,cy+px(8),tone.edge);}
         Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);

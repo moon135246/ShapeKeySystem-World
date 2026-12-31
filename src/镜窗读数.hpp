@@ -20,10 +20,10 @@ struct MirrorMeter {
         for(const auto& d:key.rows)
             if(std::max({std::abs(d.v[0]),std::abs(d.v[1]),std::abs(d.v[2])})>1e-4f)++support;
     }
-    float read(const Weights& weights,const std::set<std::string>& enabled)const{
+    float read(const Weights& weights,const std::set<std::string>& enabled,const ExtendedKeys& extended={})const{
         float result=0;
         for(auto& term:terms)if(term.key)
-            result+=term.factor*effectiveWeight(*term.key,weights,&enabled);
+            result+=term.factor*effectiveWeight(*term.key,weights,&enabled,extended);
         return composite?std::clamp(result,0.f,1.f):result;
     }
 };

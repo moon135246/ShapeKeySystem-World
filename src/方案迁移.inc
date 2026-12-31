@@ -71,10 +71,12 @@ inline Profile outfitDefaults(const Profile& saved,const Outfit& outfit,const Co
     for(const auto& [id,value]:effective.masters){
         auto found=outfit.channels.byName.find(id);
         if(found==outfit.channels.byName.end())continue;
-        for(auto [i,j]:outfit.channels.groups[found->second].members){
+        const auto& group=outfit.channels.groups[found->second];
+        const bool extend=WeightRange{group.low,group.high}.unit();
+        for(auto [i,j]:group.members){
             const auto& row=outfit.rows[i];const auto& k=row.mesh->keys[j];
             auto& r=effective.rows[row.id];
-            if(!r.manual.contains(k.name))r.following[k.name]=std::clamp(value,k.low,k.high);
+            if(!r.manual.contains(k.name))r.following[k.name]=WeightRange{k.low,k.high}.limit(value,extend);
         }
     }
     for(auto& row:outfit.rows){

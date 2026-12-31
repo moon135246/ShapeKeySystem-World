@@ -570,7 +570,7 @@ struct State {
                 auto& t=plan.terms[j];
                 // The blink's own starting weight is accounted for in solve().
                 if(t.group>=EyeL&&t.group<=Shared&&!t.layerStroke)continue;
-                float w=effectiveWeight(m.keys[t.key],base.weights,&base.enabled);
+                float w=base.weight(m.keys[t.key]);
                 sculpt.push_back({j,w,w});
             }
         }
@@ -803,7 +803,7 @@ struct State {
         bool changed=false;
         for(auto& s:sculpt){
             auto key=plan.terms[s.term].key;
-            float w=fixed(key)?effectiveWeight(m.keys[key],out.weights,&out.enabled):s.base;
+            float w=fixed(key)?out.weight(m.keys[key]):s.base;
             if(s.current!=w){s.current=w;changed=true;}
         }
         if(changed)measureStroke();
@@ -819,7 +819,7 @@ struct State {
             const auto& term=plan.terms[j];
             auto id=term.key;auto g=term.group;
             auto& k=m.keys[id];
-            float value=effectiveWeight(k,out.weights,&out.enabled),amount=0;
+            float value=out.weight(k),amount=0;
             if(g!=None&&value>0&&out.weights.contains(k.name)&&!cfg.manual.contains(k.name)&&
                !row.manual.contains(k.name)&&!row.following.contains(k.name)&&!held(id))
                 amount=std::max(0.f,value-std::max(0.f,initialWeight(k)));

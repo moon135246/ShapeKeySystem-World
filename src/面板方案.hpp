@@ -354,6 +354,16 @@ inline int applyCharacter(RowSettings& row,const catalog::Matches& matches,int n
 struct RowPose {
     Weights weights;std::set<std::string> enabled;
     float time{};
+    ExtendedKeys extended;
+    float weight(const Key& k)const{return effectiveWeight(k,weights,&enabled,extended);}
+    void allowExtension(const std::string& key,float value){
+        if(value>=0&&value<=1)return;
+        if(!extended)extended.emplace();
+        extended->insert(key);
+    }
+    void setManual(const std::string& key,float value){
+        weights[key]=value;enabled.insert(key);allowExtension(key,value);
+    }
 };
 inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const Control& control,float tongue=0,const Mesh* m=nullptr){
     RowPose out{input.base,{},input.hasTime||!m?input.absolute:m->time};
@@ -397,8 +407,10 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
             }
         }
     }
-    if(edit)for(const auto& [key,value]:edit->following){out.weights[key]=value;out.enabled.insert(key);}
-    if(edit)for(const auto& [key,value]:edit->manual){out.weights[key]=value;out.enabled.insert(key);}
+    if(control.extended)for(const auto& [key,value]:out.weights)
+        if(input.mode!="auto"||control.manual.contains(key))out.allowExtension(key,value);
+    if(edit)for(const auto& [key,value]:edit->following)out.setManual(key,value);
+    if(edit)for(const auto& [key,value]:edit->manual)out.setManual(key,value);
     return out;
 }
 struct SlotView {

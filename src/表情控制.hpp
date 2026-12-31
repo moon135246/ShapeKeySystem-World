@@ -9,7 +9,7 @@ struct Control {
     struct Binding {unsigned channel;float zero,full;std::string name;};
     std::string mode="auto"; float length=4, absolute=0; bool hasTime=false;
     std::vector<Binding> signals;
-    bool fitBlink=true,fitContact=true;
+    bool fitBlink=true,fitContact=true,extended=false;
     Weights manual; Tracks tracks; std::map<unsigned,Tracks> motions;
 };
 inline Control parseControl(std::istream& input) {
@@ -20,6 +20,9 @@ inline Control parseControl(std::istream& input) {
         if(!(s>>cmd)||cmd[0]=='#')continue;
         if(cmd=="mode"){
             check(bool(s>>c.mode),"missing mode");check(c.mode=="off"||c.mode=="manual"||c.mode=="play"||c.mode=="motion"||c.mode=="auto","unknown mode");
+        }else if(cmd=="extended_range"){
+            int enabled;check(bool(s>>enabled)&&(enabled==0||enabled==1),"invalid extended range");
+            c.extended=enabled!=0;
         }else if(cmd=="blink_correction"||cmd=="contact_correction"){
             int enabled;check(bool(s>>enabled)&&(enabled==0||enabled==1),"invalid correction flag");
             (cmd=="blink_correction"?c.fitBlink:c.fitContact)=enabled!=0;

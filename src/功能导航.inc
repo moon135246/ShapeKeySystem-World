@@ -56,7 +56,8 @@ void showTab(int id){
         tools->restore(draftMemory);
     }
     auto homeControls=[](bool visible){
-        for(int i=Slot;i<TabFace;i++){
+        for(int i=Slot;i<=LastControl;i++){
+            if(i>=TabFace&&i<=TabFiles)continue;
             if(i==Language||i==MirrorButton||i==ClosePanel||i==MeshBox||!h(i))continue;
             if(i==LiveMode&&!embedded)continue;
             if(i==Slot&&embedded)continue;

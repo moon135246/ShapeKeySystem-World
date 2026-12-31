@@ -92,7 +92,7 @@ inline int getKey(WSK_Target t,U key,WSK_Key* out)noexcept{
     return result;
 }
 inline bool isOwner(const S& owner){return !owner.empty()&&utf8(owner)&&!owner.starts_with('@');}
-inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& result,T now){
+inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& result,T now,bool extended=false){
     S name=readString(e.name),option=readString(e.option);
     if(!utf8(name)||!utf8(option)||!std::isfinite(e.value)||e.curve>WSK_STEP||e.enterMs>60000||
         e.exitMs>60000||e.ttlMs>60000||e.priority>100||e.release>1)return WSK_INVALID;
@@ -109,7 +109,7 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
         if(!id.key||id.key>a.keys.size())return WSK_NOT_FOUND;
         auto& k=a.keys[id.key-1];
         if(blocked(k)){result.missing=1;return WSK_UNAVAILABLE;}
-        value=std::clamp(value,k.low,k.high);result.matched=1;
+        value=WeightRange{k.low,k.high}.limit(value,extended&&!(k.flags&WSK_ABSOLUTE));result.matched=1;
     }else if(e.op==WSK_PRESET){
         if(std::none_of(a.presets.begin(),a.presets.end(),[&](auto p){return p->name==name;}))return WSK_NOT_FOUND;
         option=name;value=1;

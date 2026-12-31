@@ -39,20 +39,30 @@ linked::Summary summary(const linked::Group& g)const{
     }
     return result;
 }
+static S keyLine(const S& address,WeightRange range,float v,bool relative=true){
+    bool extend=relative&&range.unit()&&range.outside(v);
+    return (extend?"key+ ":"key ")+address+" "+number(range.limit(v,extend))+"\n";
+}
+S selectedKeyLine(){
+    auto k=selected();check(k,"select key");
+    return keyLine(selector(),slider.original,numeric(Precise),!(k->flags&WSK_ABSOLUTE));
+}
 void clearTrials(){masters.clear();pins.clear();initialGroups.clear();}
 void applyKeys(float value,bool release=false,bool initial=false){
     auto k=selected();if(!k)return;
     auto g=selectedGroup();
     auto& parent=channel(visible.at(size_t(msg(List,LB_GETCURSEL))));
-    float lo=g?g->low:k->low,hi=g?g->high:k->high;
-    value=std::clamp(value,lo,hi);
+    WeightRange range{g?g->low:k->low,g?g->high:k->high};
+    bool relative=!(k->flags&WSK_ABSOLUTE);
+    value=range.limit(value,relative);
     if(initial&&g&&std::all_of(g->members.begin(),g->members.end(),[&](auto m){return keys[m.key].initial==value;}))initial=false;
     std::vector<WSK_Edit> edits;
     auto append=[&](const WSK_Key& item){
         WSK_Edit e{};e.op=WSK_VALUE;e.key=item.id;e.exitMs=100;e.curve=1;e.priority=100;e.ttlMs=2000;
-        e.value=initial?item.initial:std::clamp(value,item.low,item.high);e.release=release;
+        WeightRange bounds{item.low,item.high};
+        e.value=initial?item.initial:bounds.limit(value,relative&&range.unit());e.release=release;
         if(!g&&release&&masters.contains(parent.id)){
-            e.value=std::clamp(masters.at(parent.id),item.low,item.high);e.release=0;
+            e.value=bounds.limit(masters.at(parent.id),WeightRange{parent.low,parent.high}.unit());e.release=0;
         }
         if(!g&&release&&initialGroups.contains(parent.id)){
             e.value=item.initial;e.release=0;
@@ -74,7 +84,7 @@ void applyKeys(float value,bool release=false,bool initial=false){
         if(actor->paused&&!release)return WSK_DISABLED;
         auto now=tick();actor->expire(now);
         for(size_t i=0;i<edits.size();++i)
-            results[i].status=applyEdit(*actor,player,edits[i],results[i],now);
+            results[i].status=applyEdit(*actor,player,edits[i],results[i],now,true);
         return WSK_OK;
     });
     if(rc==WSK_DISABLED){status(L"当前驱动已暂停"_ui);return;}
@@ -91,7 +101,7 @@ void applyKeys(float value,bool release=false,bool initial=false){
     }else if(release)pins.erase(k->id);else pins.insert(k->id);
     if(!release){
         set(Precise,wide(number(value)));
-        if(hi>lo)msg(Weight,TBM_SETPOS,1,int(1000*(value-lo)/(hi-lo)));
+        slider.select(range,relative,value);showRange();slider.show(h(Weight),value);
     }
     InvalidateRect(h(List),nullptr,FALSE);
     status(failed?L"部分键不可用"_ui:conflicts?L"部分键已由其他来源控制"_ui:release?L"已恢复跟随"_ui:
@@ -125,10 +135,10 @@ S captureTrials(){
         bool shared=it!=masters.end()&&std::all_of(g.members.begin(),g.members.end(),[&](auto m){
             return edits.contains(keys[m.key].id);
         })&&std::any_of(g.members.begin(),g.members.end(),[&](auto m){return !pins.contains(keys[m.key].id);});
-        if(shared)rows+="key "+groupSelector(keys[g.members.front().key])+" "+number(it->second)+"\n";
+        if(shared)rows+=keyLine(groupSelector(keys[g.members.front().key]),{g.low,g.high},it->second);
         for(auto m:g.members){
             auto& k=keys[m.key];if(!edits.contains(k.id)||(shared&&!pins.contains(k.id)))continue;
-            rows+="key "+exactSelector(k)+" "+number(edits.at(k.id))+"\n";
+            rows+=keyLine(exactSelector(k),{k.low,k.high},edits.at(k.id),!(k.flags&WSK_ABSOLUTE));
         }
     }
     return rows;
@@ -139,7 +149,8 @@ void refreshKeyReadings(){
     if(!g){
         if(getKey(target,k->id,k)<0)return;
         W who=*k->owner?wide(k->owner):(k->flags&WSK_MANUAL)?L"手动"_ui:L"跟随"_ui;
-        wchar_t buf[300]{};swprintf_s(buf,L"%.3f → %.3f    [%.2f, %.2f]    %s",k->current,k->target,k->low,k->high,who.c_str());set(Live,buf);
+        auto range=slider.range();
+        wchar_t buf[300]{};swprintf_s(buf,L"%.3f → %.3f    [%.2f, %.2f]    %s",k->current,k->target,range.low,range.high,who.c_str());set(Live,buf);
         return;
     }
     // Read a coherent set once per timer tick. Keep translation and UI work outside the lock.

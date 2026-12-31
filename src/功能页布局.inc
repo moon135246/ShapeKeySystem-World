@@ -82,7 +82,7 @@ void layout(int next,int scale,bool relabeling=false){
     if(page!=Files){
         title(FilterLabel,L"找键"_ui,left,49,31);place(Filter,left+34,49,l-109);place(NameMode,left+l-69,49,69);
         place(List,left,80,l,height-242);
-        place(Detail,left,height-161,l,22);place(Live,left,height-138,l);
+        place(Detail,left,height-161,l-85,22);place(ScaleRange,left+l-80,height-162,80,22);place(Live,left,height-138,l);
         place(Weight,left,height-111,l-73);place(Precise,left+l-67,height-111,67);
         row(left,height-77,l,{Apply,Initial,Follow});
         static const wchar_t* headers[]={L"",L"捏脸与试调",L"键组与选项",L"条件规则",L"动画轨道",L"信号驱动",L"面捕映射"};

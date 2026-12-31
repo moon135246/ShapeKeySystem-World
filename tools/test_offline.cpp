@@ -311,6 +311,7 @@ void baseLayerTest(){
 }
 
 #include "test_linked.inc"
+#include "test_range.inc"
 #include "test_handoff.inc"
 #include "test_general.inc"
 void templateRestTest(){
@@ -1065,7 +1066,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
         mirrorDisplayTest(argv[1]);mirrorTextureTest(argv[1]);mirrorLightTest();vertexPolicyTest();placeholderTest();
-        sceneExitTest();linkedTest(argv[1]);handoffTest();eyelidTest();adaptiveTest();visitorFitTest();
+        sceneExitTest();linkedTest(argv[1]);rangeTest(argv[1]);handoffTest();eyelidTest();adaptiveTest();visitorFitTest();
         baseLayerTest(); templateRestTest(); takeoverRestTest();
         checksumCacheTest(argv[1]);indexedVertexTest();npcAliasTest(argv[1]);
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();cadenceTest();

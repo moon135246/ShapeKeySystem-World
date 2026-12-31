@@ -81,7 +81,7 @@ void makeCondition(bool extra){
         S name=stem+std::to_string(i);
         S rows="group "+quote(name)+" - 1 180 180 1\noption "+(lang::english()?"Trigger":"触发")+"\n";
         if(index(Combine)==1)rows+="any\n";
-        rows+=rule+"key "+selector()+" "+number(numeric(Precise))+"\n";
+        rows+=rule+selectedKeyLine();
         parse(text+"\n"+prefix+rows);doc(prefix+rows,true);
     }
     status(L"规则已加入草稿。预览后满足条件才会生效"_ui);
@@ -89,9 +89,11 @@ void makeCondition(bool extra){
 void makeTrack(){
     auto k=selected();check(k,"select key");U duration=whole(Duration,2,3600000);
     bool loop=index(Loop)==1;
-    auto peak=number(numeric(Precise));
+    float value=slider.original.limit(numeric(Precise),slider.available);
+    bool extend=slider.available&&slider.original.outside(value);
+    auto peak=number(value);
     auto line=[&](const S& address,float initial){
-        auto text="track "+address+" "+std::to_string(loop?duration:0)+" "+std::to_string(index(Curve))+
+        auto text=(extend?"track+ ":"track ")+address+" "+std::to_string(loop?duration:0)+" "+std::to_string(index(Curve))+
             " 0 "+number(initial)+" "+std::to_string(loop?duration/2:duration)+" "+peak;
         if(loop)text+=" "+std::to_string(duration)+" "+number(initial);
         return text+"\n";
@@ -170,7 +172,7 @@ void mapping(bool all){
         appendAction(rows,true);
         status(L"已匹配 "_ui+std::to_wstring(mapped.size())+L" 个面捕键，点预览连接本机面捕桥"_ui);
         return;
-    }else rows="map "+selector()+" "+inputName()+params;
+    }else rows=(slider.scale()?"map+ ":"map ")+selector()+" "+inputName()+params;
     appendAction(rows,page==Mocap);
 }
 void rebind(){

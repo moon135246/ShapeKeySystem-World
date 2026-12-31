@@ -90,6 +90,25 @@ void run(){
     clickButton(Advanced);select(GainBox,3);
     check(!filtered.empty(),"keys");
     snapshot(L"standalone-zh.png");
+    auto rangeKey=key()->name;
+    auto moveSlider=[&](int pos,float v){
+        SendMessageW(h(Slider),TBM_SETPOS,TRUE,pos);
+        SendMessageW(wnd,WM_HSCROLL,TB_THUMBTRACK,LPARAM(h(Slider)));
+        check(edited()&&edited()->manual.at(rangeKey)==v,"range slider position");
+    };
+    auto beforeRange=state.revision;
+    clickButton(ScaleRange);
+    check(weightSlider.scale()==1&&state.revision==beforeRange&&
+          SendMessageW(h(Slider),TBM_GETRANGEMAX,0,0)==3000,"range switch changed a pose");
+    moveSlider(500,-.5f);check(label(h(Value))==L"-0.500","negative reading");
+    snapshot(L"extended-negative.png");
+    moveSlider(1000,0);moveSlider(2000,1);moveSlider(2500,1.5f);
+    check(label(h(Value))==L"1.500","positive reading");
+    snapshot(L"extended-positive.png");
+    clickButton(ScaleRange);moveSlider(0,-10);moveSlider(20000,10);
+    clickButton(ScaleRange);check(weightSlider.scale()==0&&edited()->manual.at(rangeKey)==10,"range switch clamped weight");
+    clickButton(Release);check(!edited()||!edited()->manual.contains(rangeKey),"restore follow");
+    std::cout<<"PASS expression slider 0..1, -1..2, -10..10, zero, unity, follow and view-only switching\n";
     state.standaloneKey=VK_F11;
     caption(ClosePanel,std::wstring(platform::keyLabel(state.standaloneKey))+L"   收起"_ui);
     snapshot(L"standalone-opti-zh.png");
@@ -111,8 +130,32 @@ void run(){
     clickButton(PanelLight);
     skin::appearance.process();
     skin::Appearance saved;saved.load(home);check(saved.localEnglish(),"local persistence");
+    auto& db=combo::service();db.running=true;
+    auto& actor=db.actors[1];actor.actor.kind=WSK_LOCAL;actor.actor.status=WSK_OK;
+    actor.actor.target={1,1};actor.add(mesh,2,slots[2].path,1,2);actor.initialize({});
+    actor.actor.keyCount=unsigned(actor.keys.size());
     for(int i=TabSculpt;i<=TabFiles;++i){
         clickButton(i);check(tools&&tools->page==i-TabFace,"tab");
+        check(!visible(ScaleRange),"expression range overlaps tool tabs");
+        if(i==TabSculpt){
+            auto& t=*tools;
+            check(t.selected()&&t.slider.available,"test actor selection");
+            t.set(studio::Precise,L"-0.5");t.command(studio::Apply,BN_CLICKED);
+            auto captured=t.captureTrials();
+            check(t.slider.scale()==1&&captured.starts_with("key+ ")&&captured.ends_with(" -0.5\n"),"extended trial capture");
+            t.command(studio::AddKey,BN_CLICKED);
+            auto preset=combo::parse(t.draft());
+            auto& c=preset.groups.at(0).options.at(0).keys.at(0);
+            check(c.extended&&c.amount==-.5f,"extended trial draft");
+            t.msg(studio::Weight,TBM_SETPOS,TRUE,2500);
+            SendMessageW(t.w,WM_HSCROLL,TB_THUMBTRACK,LPARAM(t.h(studio::Weight)));
+            check(t.numeric(studio::Precise)==1.5f&&t.captureTrials().ends_with(" 1.5\n"),"extended trial slider");
+            t.command(studio::Track,BN_CLICKED);
+            check(t.draft().find("track+ ")!=std::string::npos,"extended trial track");
+            snapshot(L"sculpt-extended.png");
+            t.command(studio::Follow,BN_CLICKED);check(t.captureTrials().empty(),"trial release");
+            std::cout<<"PASS sculpt precise entry, slider, trial capture, draft, animation and release\n";
+        }
         tools->msg(studio::Doc,EM_SETSEL,0,-1);
         tools->msg(studio::Doc,EM_REPLACESEL,TRUE,LPARAM(L"草稿 / unsaved"));
         check(tools->dirty,"dirty on edit");
@@ -124,7 +167,8 @@ void run(){
               tools->value(studio::Alias)==L"关闭"&&tools->value(studio::Note)==L"表情"&&activeTab==i,"draft");
         snapshot((L"tab-"+std::to_wstring(i-TabFace)+L".png").c_str());
     }
-    clickButton(TabFace);clickButton(Advanced);
+    clickButton(TabFace);check(visible(ScaleRange),"restore range button");clickButton(Advanced);
+    db.running=false;db.actors.clear();
     DestroyWindow(wnd);
     std::cout<<"PASS standalone startup, translation, search, selection, gains, drafts, 8 tabs\n";
     platform::Registration old;

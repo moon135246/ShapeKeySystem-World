@@ -60,8 +60,14 @@ struct Blend {
         }
         k.flags&=~WSK_BLENDING;k.base=base;k.target=base;
         if(take){
-            float value=std::lerp(base,aim->value,aim->scale);
-            k.target=std::clamp(value,k.low,k.high);
+            // Direct leases were bounded on admission. An ordinary preset
+            // still saturates at the model limits. When fading from an
+            // extended base, zero group strength must keep that base intact.
+            WeightRange range{k.low,k.high};
+            bool extend=!(k.flags&WSK_ABSOLUTE)&&(!channel||channel->extended);
+            if(!extend&&range.unit()&&range.outside(base)&&!(k.flags&WSK_ABSOLUTE))
+                k.target=std::lerp(base,range.limit(aim->value),aim->scale);
+            else k.target=range.limit(std::lerp(base,aim->value,aim->scale),extend);
         }
         float goal=k.target;
         if(take&&channel&&channel->smooth>0){
@@ -452,7 +458,7 @@ struct Snapshot {
                     auto i=found->second;auto& k=keys[i];
                     if((k.flags&WSK_MUTED)&&!pose.enabled.contains(name))continue;
                     r.touched.push_back(i);
-                    if(reuse)k.base=k.current=k.target=std::clamp(value,k.low,k.high);
+                    if(reuse)k.base=k.current=k.target=WeightRange{k.low,k.high}.resolve(name,value,pose.extended);
                 }
                 if(reuse){r.passive=true;return &r;}
             }
@@ -465,7 +471,7 @@ struct Snapshot {
                 const bool time=k.flags&WSK_ABSOLUTE;
                 float base=time?pose.time:k.initial;
                 if(!time)if(auto it=pose.weights.find(k.name);it!=pose.weights.end()&&
-                    (!(k.flags&WSK_MUTED)||pose.enabled.contains(k.name)))base=std::clamp(it->second,k.low,k.high);
+                    (!(k.flags&WSK_MUTED)||pose.enabled.contains(k.name)))base=WeightRange{k.low,k.high}.resolve(it->first,it->second,pose.extended);
                 k.flags&=~WSK_MANUAL;
                 if(edit&&(time?edit->time.has_value():(edit->manual.contains(k.name)||edit->following.contains(k.name))))k.flags|=WSK_MANUAL;
                 auto it=plan.find(k.id);Target* aim=it==plan.end()?nullptr:&it->second;
@@ -482,7 +488,7 @@ struct Snapshot {
                 if(k.flags&WSK_BLENDING)blending=true;
                 if(!b.owner.empty()){
                     if(time)pose.time=k.current;
-                    else{pose.weights[k.name]=k.current;pose.enabled.insert(k.name);}
+                    else pose.setManual(k.name,k.current);
                 }
             }
             r.passive=passive;

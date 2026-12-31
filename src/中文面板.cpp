@@ -21,7 +21,7 @@ constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
     PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,Language,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,
-    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,LastControl=GainBox};
+    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,ScaleRange,LastControl=ScaleRange};
 platform::Registration registration;
 bool pageEnglish{},pageManaged{};
 const wchar_t* baseCaption[LastControl+1]{};
@@ -258,6 +258,7 @@ std::wstring gearCaption(const EquippedRow& row){
     if(!armor.id.empty())text+=L"  ·  "+wide(armor.id);
     return text;
 }
+linked::WeightSlider weightSlider;
 void showKey(bool updateSource){
     const auto* m=mesh();const auto* k=key();const auto* edit=edited();
     if(updateSource&&!master()){
@@ -277,7 +278,7 @@ void showKey(bool updateSource){
     EnableWindow(h(Release),master()?current->masters.contains(ix->group->id):
         m&&k&&edit&&(m->relative?edit->manual.contains(k->name):edit->time.has_value()));
     if(!master())caption(KeyTitle,k?((m->relative?L"":L"求值时间 · "_ui)+titleAt(*selection()).display(titleMode)):L"请选择形态键"_ui);
-    if(!k){caption(Value,L"");if(h(Source)){caption(SourceLabel,L"原生信号"_ui);select(Source,-1);}return;}
+    if(!k){EnableWindow(h(ScaleRange),FALSE);caption(ScaleRange,L"模型范围"_ui);caption(Value,L"");if(h(Source)){caption(SourceLabel,L"原生信号"_ui);select(Source,-1);}return;}
     if(updateSource&&h(Source)){
         SendMessageW(h(Source),CB_DELETESTRING,SignalCount+2,0);
         int b=binding(k->name);
@@ -301,7 +302,7 @@ void showKey(bool updateSource){
     auto measure=[&](linked::Member a){
         const auto& row=outfit->rows[a.row];auto target=row.mesh;auto r=settingsFor(&row);
         auto pose=resolvePose(live,r,*legacy,tongueWeight(live,r,row.id),target);
-        auto v=target->relative?(mode=="off"?0:effectiveWeight(target->keys[a.key],pose.weights,&pose.enabled)):
+        auto v=target->relative?(mode=="off"?0:pose.weight(target->keys[a.key])):
             mode=="off"?lo:std::clamp(pose.time,lo,hi);
         if(mode=="auto"&&target->relative&&!hasManual(*target,target->keys[a.key],r))
             if(auto it=live.corrected.find(row.id);it!=live.corrected.end())
@@ -331,9 +332,10 @@ void showKey(bool updateSource){
         if(summary.pins)equipmentCaption+=L"  ·  "+std::to_wstring(summary.pins)+L" 独立"_ui;
         caption(Slot,equipmentCaption);
     }
-    int pos=hi>lo?int(std::lround(1000*std::clamp((v-lo)/(hi-lo),0.f,1.f))):0;
-    if(GetCapture()!=h(Slider)&&SendMessageW(h(Slider),TBM_GETPOS,0,0)!=pos)
-        SendMessageW(h(Slider),TBM_SETPOS,TRUE,pos);
+    weightSlider.select({lo,hi},m->relative,v,updateSource);
+    EnableWindow(h(ScaleRange),can&&weightSlider.available);
+    caption(ScaleRange,weightSlider.title());
+    weightSlider.show(h(Slider),v);
     wchar_t value[48];swprintf_s(value,L"%.3f",v);caption(Value,value);
 }
 struct KeyChoice {RowId row;std::string name;bool child=false;};
@@ -501,9 +503,7 @@ void changeWeight(){
     if(group&&allPinned(*group)){tell(L"全部网格已独立，请展开后恢复跟随。"_ui);return;}
     const auto* previous=edited();
     bool alreadyManual=group?current->masters.contains(group->id):previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
-    float lo=m->relative?k->low:m->keys.front().frame,hi=m->relative?k->high:m->keys.back().frame;
-    if(group){lo=group->low;hi=group->high;}
-    float value=std::lerp(lo,hi,float(SendMessageW(h(Slider),TBM_GETPOS,0,0))/1000);
+    float value=weightSlider.read(h(Slider));
     if(edit(true,[&](Profile& p){
         if((p.mode.empty()?legacy->mode:p.mode)=="off")p.mode="manual";
         if(group)p.masters[group->id]=value;
@@ -692,6 +692,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             if(!opened.erase(group.id))opened.insert(group.id);
             fillKeys();SendMessageW(h(Keys),LB_SETTOPINDEX,top,0);
         }
+        if(id==ScaleRange&&ev==BN_CLICKED){
+            weightSlider.cycle();showKey(false);
+            tell(weightSlider.scale()?L"已扩展滑块范围，建议从小幅调整开始"_ui:L"已恢复模型范围，当前权重不变"_ui);
+        }
         if(id==Release&&ev==BN_CLICKED)release();
         if(id==BlinkDefault&&ev==BN_CLICKED)adjustGain(100);
         if(id==Source&&ev==CBN_SELCHANGE)setBinding();
@@ -820,7 +824,8 @@ void widgets(bool detailsOnly=false){
         stat(L"",KeyTitle,95,432,383,25);child(L"STATIC",L"",SS_RIGHT|SS_NOPREFIX,Value,508,430,121,30);
         SendMessageW(h(KeyTitle),WM_SETFONT,reinterpret_cast<WPARAM>(strongFont),FALSE);
         SendMessageW(h(Value),WM_SETFONT,reinterpret_cast<WPARAM>(monoFont),FALSE);
-        child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,Slider,26,460,507,24);
+        child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,Slider,26,460,411,24);
+        button(ScaleRange,L"模型范围",446,461,89,23);
         SendMessageW(h(Slider),TBM_SETRANGE,TRUE,MAKELONG(0,1000));SendMessageW(h(Slider),TBM_SETPAGESIZE,0,50);
         SetWindowSubclass(h(Slider),paintControl,1,0);button(Release,L"恢复跟随",545,461,84,23);
         button(Advanced,L"展开高级设置",19,507,111,26);child(L"STATIC",L"",SS_RIGHT|SS_NOPREFIX|SS_CENTERIMAGE|SS_ENDELLIPSIS,SaveState,517,507,124,26);

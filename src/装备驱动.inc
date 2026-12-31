@@ -235,7 +235,7 @@ struct Runtime : Driver {
                         }
                         for(size_t j=0;j<values.size();++j)if(r.meters[j].support>support[j]){
                             support[j]=r.meters[j].support;
-                            values[j]=r.off?0.f:r.meters[j].read(r.previous,r.enabled);
+                            values[j]=r.off?0.f:r.meters[j].read(r.previous,r.enabled,r.extended);
                         }
                     }
                 }

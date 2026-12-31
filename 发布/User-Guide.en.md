@@ -108,6 +108,16 @@ By default, relative keys with the same name on one actor's outfit share a row a
 - On **Sculpt**, clear **Link same names** to see individual meshes. Trial edits apply to the selected actor. Returning to **Expression** releases them.
 - Saving a master value requires profile format version 4 or later. Existing per-mesh overrides remain pinned. Before returning to 1.0.7, restore a backup of `profiles.txt` or release every master value in the newer plugin and save. Move combined presets containing `@set` out of the presets folder as well.
 
+## Extended shape key range (development build)
+
+1. In **Expression** or **Sculpt**, select a relative key with a 0–1 range. Click **Range 0 ~ 1** to cycle through **−1 to 2**, **−10 to 10**, and the original scale. Switching scales keeps the current value. The two guide marks indicate 0 and 1.
+2. Try `-0.1` or `1.1` first. Negative values reverse the displacement from the reference key. A weight of `1.5` applies 150% of that displacement. In **Sculpt**, you can also type a value and click **Set**. Extreme values can cause clipping, inverted faces or shading artifacts. Adaptive correction leaves manual edits intact.
+3. Save manual weights in **Expression → Advanced → Save**. In **Sculpt**, use **Add trial keys**, preview the draft and save your preset. Click **Follow** to release manual control.
+
+Existing models work without re-export. Automatic expressions, custom limits, fixed keys and absolute times keep their original behavior. A linked row uses the combined range. Expand it to adjust an individual 0–1 key when the linked range differs.
+
+Before downgrading, move personal presets that use `key+`, `track+` or `map+` out of the preset folder and remove `extended_range` from `control.txt` if present. Older plugins clamp saved profile weights to the model range.
+
 ## Find and adjust shape keys
 
 On **Expression** or **Sculpt**, use the [name selector](#interface-language) to choose how names appear. Search by original name, translation, or alias. Hover over a key to see its original name. If a translation is missing, the original stays visible.
@@ -227,7 +237,7 @@ Keep the original case when two channels differ only by capitalization. For exam
 Since 1.0.6, the soft limit of about 0.42 includes the model's base weight for looking up. If the author set a value at or above that limit, the plugin preserves it and adds no further upward movement. Small upward movements pass through unchanged. As the gaze rises, the movement gradually slows. Your hunter, teammates, and supported NPCs each use their own native gaze.
 
 - Seventeen profiles bind upward pupil movement. Examples include Shinano's `eye_look_up`, Airi's `eye_up`, and Kaguya's `Iris_up_L` and `Iris_up_R`. The MMD key `上` raises the brows.
-- In **Advanced**, bind a custom key to **Look up**, or use **Look up (L)** and **Look up (R)** separately. Manual previews retain the model's full range. Click **Follow** to see automatic movement again.
+- In **Advanced**, bind a custom key to **Look up**, or use **Look up (L)** and **Look up (R)** separately. Manual previews start with the model's range. Click **Follow** to see automatic movement again.
 - If you explicitly set an input range for an upward gaze signal with `signal` in `control.txt`, the plugin maps that signal linearly over your chosen range.
 
 ### Control file

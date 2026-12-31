@@ -8,6 +8,39 @@
 #pragma comment(lib,"comdlg32.lib")
 
 namespace sks::linked {
+// View scale only. Cycling the button never sends an edit or rewrites a
+// model. A thousand ticks per unit keeps zero and one exactly reachable.
+struct WeightSlider {
+    int mode{};
+    bool available{};
+    WeightRange original{};
+    void select(WeightRange bounds,bool relative,float value,bool reveal=true){
+        original=bounds;
+        available=relative&&bounds.unit();
+        if(reveal&&available&&range().outside(value))
+            mode=bounds.expanded(1).outside(value)?2:1;
+    }
+    void cycle(){if(available)mode=(mode+1)%3;}
+    int scale()const{return available?mode:0;}
+    WeightRange range()const{return original.expanded(scale());}
+    const wchar_t* title()const{
+        if(!available)return L"模型范围"_ui;
+        return scale()==2?L"−10 ~ 10":scale()==1?L"−1 ~ 2":L"范围 0 ~ 1"_ui;
+    }
+    int ticks()const{return scale()==2?20000:scale()==1?3000:1000;}
+    float read(HWND bar)const{
+        int pos=int(SendMessageW(bar,TBM_GETPOS,0,0));
+        if(scale())return float(pos+(scale()==1?-1000:-10000))/1000;
+        return std::lerp(original.low,original.high,float(pos)/1000);
+    }
+    void show(HWND bar,float value)const{
+        if(GetCapture()==bar)return;
+        auto [lo,hi]=range();
+        int n=ticks(),pos=hi>lo?int(std::lround(n*std::clamp((value-lo)/(hi-lo),0.f,1.f))):0;
+        if(SendMessageW(bar,TBM_GETRANGEMAX,0,0)!=n)SendMessageW(bar,TBM_SETRANGEMAX,TRUE,n);
+        if(SendMessageW(bar,TBM_GETPOS,0,0)!=pos)SendMessageW(bar,TBM_SETPOS,TRUE,pos);
+    }
+};
 // The disclosure arrow toggles on a single click. The rest of the row
 // retains normal ListBox selection and double-click semantics.
 inline LRESULT CALLBACK treeInput(HWND list,UINT m,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR){
@@ -68,7 +101,7 @@ enum Id {
     Config,Load,Select,Groups,Options,Scale,Choose,Off,Return,Title,GroupName,OptionName,
     New,AddGroup,AddOption,AddKey,Merge,Alias,Note,Label,Doc,Preview,Stop,Undo,Redo,
     Save,Import,Export,Info,StartRec,Signal,Map,Min,Max,Rule,Poke,Inputs,CaptureAll,Diagnostic,ActorLabel,PresetLabel,PageTitle,FilterLabel,Text1,Text2,Text3,Text4,Hint,FileTitle,
-    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,NameMode,Speech,Meal,EndId=Meal
+    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,NameMode,Speech,Meal,ScaleRange,EndId=ScaleRange
 };
 struct Memory {W text,group,option,title;bool dirty{};};
 struct View:std::enable_shared_from_this<View> {
@@ -140,7 +173,7 @@ struct View:std::enable_shared_from_this<View> {
         for(auto p:{L"直线"_ui,L"平滑"_ui,L"缓入"_ui,L"缓出"_ui,L"阶跃"_ui})add(Curve,p);
         for(auto p:{L"本机与选档"_ui,L"队友"_ui,L"全部 NPC"_ui,L"演出角色"_ui,L"所有角色"_ui})add(Scope,p);
         add(Loop,L"播放后保持"_ui);add(Loop,L"循环往返"_ui);add(Combine,L"同时满足"_ui);add(Combine,L"任一满足"_ui);
-        btn(Speech,L"说话示例");btn(Meal,L"进食示例");
+        btn(ScaleRange,L"模型范围");btn(Speech,L"说话示例");btn(Meal,L"进食示例");
         btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
         btn(Take,L"收回所有来源");btn(Apply,L"设定");btn(Initial,L"初始值");btn(Follow,L"恢复跟随");btn(All,L"清除试调");
         btn(Label,L"加入别名与备注");btn(Map,L"添加映射");btn(Rule,L"新建规则");btn(ExtraRule,L"追加条件");
@@ -213,8 +246,13 @@ struct View:std::enable_shared_from_this<View> {
         U i=U(msg(List,LB_GETCURSEL));return i<visible.size()&&!(keys[visible[i]].flags&WSK_SEPARATOR)?&keys[visible[i]]:nullptr;
     }
 #include "同名试调.inc"
+    linked::WeightSlider slider;
+    void showRange(){
+        EnableWindow(h(ScaleRange),slider.available);
+        set(ScaleRange,slider.title());
+    }
     void selectKey(bool textOnly=false){
-        auto k=selected();if(!k){set(Detail,L"");set(Live,L"");return;}
+        auto k=selected();if(!k){slider.select({},false,0);showRange();set(Detail,L"");set(Live,L"");return;}
         auto g=selectedGroup();
         if(g){
             auto v=summary(*g);
@@ -222,13 +260,12 @@ struct View:std::enable_shared_from_this<View> {
                 std::to_wstring(g->members.size())+L" 个网格"_ui+(v.count<g->members.size()?L" · 缺原脸输入"_ui:L""));
         }
         else set(Detail,((k->flags&WSK_NO_FACE_INPUT)?(blocked(*k)?L"无原脸输入 · 暂不可用  "_ui:L"仅装备 · 无原脸输入  "_ui):L"")+part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
-        if(textOnly)return;
+        if(textOnly){showRange();return;}
         set(Alias,k->flags&WSK_TRANSLATED?L"":wide(k->alias));set(Note,wide(k->note));
         float v=g?(masters.contains(g->id)?masters.at(g->id):summary(*g).value):k->current;
         set(Precise,wide(number(v)));
-        auto lo=g?g->low:k->low,hi=g?g->high:k->high;
-        float norm=hi>lo?std::clamp((v-lo)/(hi-lo),0.f,1.f):0;
-        msg(Weight,TBM_SETPOS,1,int(norm*1000));
+        slider.select({g?g->low:k->low,g?g->high:k->high},!(k->flags&WSK_ABSOLUTE),v);
+        showRange();slider.show(h(Weight),v);
     }
     void filter(){
         displayMode=skin::appearance.keyNames();set(NameMode,labels::formatMode(displayMode));
@@ -423,6 +460,11 @@ struct View:std::enable_shared_from_this<View> {
         }
         recordKey=0;touched=false;set(StartRec,L"录制选中键"_ui);set(RecordInfo,L"最长录制 60 秒，按当前键的最终权重采样"_ui);
     }
+    bool recordUnit{};
+    void addSample(T dt,float v){
+        if(recordUnit&&(v<0||v>1)&&record.starts_with("track "))record.insert(5,"+");
+        record+=" "+std::to_string(dt)+" "+number(v);
+    }
     void timer(){
         if(suspended)return;
         if(!msg(Who,CB_GETDROPPEDSTATE)&&(apiRevision()!=seen||bank!=labels::shared.load()||displayMode!=skin::appearance.keyNames())&&GetCapture()!=h(Weight)&&GetCapture()!=h(Inputs))refresh();
@@ -435,7 +477,7 @@ struct View:std::enable_shared_from_this<View> {
             if(getKey(target,recordKey,&k)<0){recordKey=0;set(StartRec,L"录制选中键"_ui);return;}
             auto dt=tick()-recStart;
             if(dt)set(RecordInfo,L"正在录制  ·  "_ui+std::to_wstring(dt/1000)+L" 秒"_ui);
-            if(dt)record+=" "+std::to_string(dt)+" "+number(k.current);
+            if(dt)addSample(dt,k.current);
             if(dt>=60000)command(StartRec,BN_CLICKED);
         }
         if((page==Rules||page==Drivers)&&(msg(Poke,BM_GETSTATE)&BST_PUSHED))touch(true);
@@ -493,6 +535,7 @@ struct View:std::enable_shared_from_this<View> {
             skin::appearance.cycleNames();displayMode=skin::appearance.keyNames();
             set(NameMode,labels::formatMode(displayMode));layout(page,dpi);InvalidateRect(h(List),nullptr,TRUE);break;
         case Scan:labels::reload=true;rescan();status(L"已申请重扫，装备代次将更新"_ui);break;
+        case ScaleRange:if(k){float v=numeric(Precise);slider.cycle();showRange();slider.show(h(Weight),v);}break;
         case Apply:adjust(numeric(Precise));break;
         case Merge:joined=msg(Merge,BM_GETCHECK)==BST_CHECKED;refresh();break;
         case Initial:if(k)applyKeys(k->initial,false,true);break;
@@ -524,7 +567,7 @@ struct View:std::enable_shared_from_this<View> {
             S rows=captureTrials();
             check(!rows.empty(),"no edited keys");appendAction(rows);break;
         }
-        case AddKey:appendAction("key "+selector()+" "+number(numeric(Precise))+"\n");break;
+        case AddKey:appendAction(selectedKeyLine());break;
         case Label:if(k){check(!value(Alias).empty(),"missing alias");doc((draft().empty()?header():S{})+"label "+quote(k->name)+" "+quote(utf(value(GroupName)))+" "+quote(utf(value(Alias)))+" "+
                          quote(value(Note).empty()?"-":utf(value(Note)))+"\n",true);}break;
         case Map:mapping(false);break;
@@ -549,11 +592,12 @@ struct View:std::enable_shared_from_this<View> {
                     auto i=std::find_if(g->members.begin(),g->members.end(),[&](auto m){auto& item=keys[m.key];return !blocked(item)&&!pins.contains(item.id);});
                     check(i!=g->members.end(),"no follower");k=&keys[i->key];
                 }
-                record="track "+selector()+" 0 0 0 "+number(k->current);
+                recordUnit=slider.available;
+                record="track "+selector()+" 0 0";addSample(0,k->current);
                 recStart=tick();recordKey=k->id;set(StartRec,L"停止并插入"_ui);
             }else if(recordKey){
-                if(tick()>recStart){WSK_Key item{};if(getKey(target,recordKey,&item)>=0)
-                    appendAction(record+" "+std::to_string(tick()-recStart+1)+" "+number(item.current)+"\n");}
+                if(tick()>recStart){WSK_Key item{};if(getKey(target,recordKey,&item)>=0){
+                    addSample(tick()-recStart+1,item.current);appendAction(record+"\n");}}
                 recordKey=0;set(StartRec,L"录制选中键"_ui);set(RecordInfo,L"录制已结束，可在预设管理查看轨道"_ui);
             }
             break;
@@ -591,10 +635,7 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
         case WM_TIMER:v->timer();return 0;
         case WM_HSCROLL:
             if((HWND)b==v->h(Weight)){
-                if(auto k=v->selected()){
-                    auto g=v->selectedGroup();
-                    v->adjust(std::lerp(g?g->low:k->low,g?g->high:k->high,float(v->msg(Weight,TBM_GETPOS))/1000));
-                }
+                if(v->selected())v->adjust(v->slider.read(v->h(Weight)));
             }else if((HWND)b==v->h(Inputs)){
                 v->set(Scale,wide(number(float(v->msg(Inputs,TBM_GETPOS))/1000)));v->command(Choose,BN_CLICKED);
             }return 0;
