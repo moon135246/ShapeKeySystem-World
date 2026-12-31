@@ -214,6 +214,7 @@ using ExtendedKeys=std::optional<std::set<std::string>>;
 // keys, defaults and absolute evaluation times.
 struct WeightRange {
     float low,high;
+    static bool beyondUnit(float v){return v<0||v>1;}
     bool unit()const{return low==0&&high==1;}
     bool outside(float v)const{return v<low||v>high;}
     WeightRange expanded(int mode)const{

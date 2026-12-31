@@ -105,7 +105,7 @@ inline Preset parse(const S& bytes){
             auto word=[&](int cap=64){S a;check(bool(f>>std::quoted(a))&&utf8(a,cap)&&!a.empty(),"bad text");return a;};
             auto num=[&](float lo,float hi){float a;check(bool(f>>a)&&std::isfinite(a)&&lo<=a&&a<=hi,"bad number");return a;};
             auto integer=[&](int lo,int hi){int i;check(bool(f>>i)&&i>=lo&&i<=hi,"bad integer");return i;};
-            const bool expanded=type=="key+"||type=="track+"||type=="map+";
+            const bool expanded=type=="key+"||type=="track+"||type=="map+"||type=="group+";
             if(expanded)type.pop_back();
             if(p.name.empty()){
                 check(type=="WSK1","missing WSK1");p.name=word();p.scope=word();p.bind=canonical(word(256));p.priority=integer(0,100);
@@ -119,7 +119,8 @@ inline Preset parse(const S& bytes){
             }else if(type=="group"){
                 S name=word();check(named(p.groups,name)==p.groups.end()&&p.groups.size()<64,"duplicate group");
                 g=&p.groups.emplace_back();g->name=name;g->initial=word();if(g->initial=="-")g->initial.clear();
-                g->scale=num(0,1);g->fade={U(integer(0,60000)),U(integer(0,60000)),U(integer(0,4))};o=nullptr;
+                g->scale=expanded?num(-10,10):num(0,1);
+                g->fade={U(integer(0,60000)),U(integer(0,60000)),U(integer(0,4))};o=nullptr;
             }else if(type=="option"&&g){
                 S name=word();check(name!="-"&&named(g->options,name)==g->options.end()&&++nOptions<=256,"duplicate option");
                 o=&g->options.emplace_back();o->name=name;

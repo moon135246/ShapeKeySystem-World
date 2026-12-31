@@ -20,6 +20,11 @@ if errorlevel 1 (popd & exit /b 1)
 set "DEST=%OUT%"
 if not "%~1"=="" set "DEST=%~f1"
 "%OUT%\test_language.exe" "%DEST%"
+if errorlevel 1 (popd & exit /b 1)
+for %%S in (precise sculpt group rule track) do (
+    "%OUT%\test_language.exe" "%DEST%\%%S" %%S
+    if errorlevel 1 (popd & exit /b 1)
+)
 set "RESULT=%errorlevel%"
 popd
 exit /b %RESULT%

@@ -45,6 +45,7 @@ void refreshHubVisibility(){
     bool shown=IsWindowVisible(wnd)&&!IsIconic(top);
     if(shown==shownInHub)return;
     shownInHub=shown;
+    if(!shown)dismissRangeAlert();
     {
         std::lock_guard guard(data->lock);
         data->wantNetwork=shown&&diagnostic;

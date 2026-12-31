@@ -111,12 +111,16 @@ By default, relative keys with the same name on one actor's outfit share a row a
 ## Extended shape key range (development build)
 
 1. In **Expression** or **Sculpt**, select a relative key with a 0–1 range. Click **Range 0 ~ 1** to cycle through **−1 to 2**, **−10 to 10**, and the original scale. Switching scales keeps the current value. The two guide marks indicate 0 and 1.
-2. Try `-0.1` or `1.1` first. Negative values reverse the displacement from the reference key. A weight of `1.5` applies 150% of that displacement. In **Sculpt**, you can also type a value and click **Set**. Extreme values can cause clipping, inverted faces or shading artifacts. Adaptive correction leaves manual edits intact.
+2. Type a value in **Expression** and press Enter, or enter it in **Sculpt** and click **Set**. Try `-0.1` or `1.1` first. Negative values reverse the displacement from the reference key. A weight of `1.5` applies 150% of that displacement. Weights outside 0–1 appear in orange.
 3. Save manual weights in **Expression → Advanced → Save**. In **Sculpt**, use **Add trial keys**, preview the draft and save your preset. Click **Follow** to release manual control.
 
-Existing models work without re-export. Automatic expressions, custom limits, fixed keys and absolute times keep their original behavior. A linked row uses the combined range. Expand it to adjust an individual 0–1 key when the linked range differs.
+4. **Key groups**, **Rules** and **Animation** accept extended weights. Use the separate scale on the right in **Key groups** to set the strength for a trial or a new group. Zero preserves the underlying expression, 1 reaches the target, and a negative strength moves in the opposite direction. Group strength and key weights can amplify each other. Check the result in the face mirror.
 
-Before downgrading, move personal presets that use `key+`, `track+` or `map+` out of the preset folder and remove `extended_range` from `control.txt` if present. Older plugins clamp saved profile weights to the model range.
+The first manual edit outside 0–1 shows a notice once per game session. Dragging back into range before release, loading a model, restoring its initial weight or playing a saved preset leaves the notice available. Large weights can cause clipping, inverted faces or shading artifacts.
+
+Existing models work without re-export. Automatic expressions, authored rest weights, custom limits, fixed keys and absolute times keep their original behavior. A linked row uses the combined range. Expand it to adjust an individual 0–1 key when the linked range differs.
+
+Before downgrading, move personal presets with unsupported directives (`group+`, `key+`, `track+` or `map+`) out of the preset folder. Remove `extended_range` from `control.txt` if the older build lacks support. Older plugins may clamp saved profile weights to the model range.
 
 ## Find and adjust shape keys
 

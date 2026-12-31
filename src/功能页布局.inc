@@ -99,12 +99,12 @@ void layout(int next,int scale,bool relabeling=false){
             title(Hint,L"点箭头展开，单独试调后可恢复跟随。"_ui,x,249,n);
         }else if(page==GroupPage){
             row(x,79,n,{Groups,Options});
-            place(Inputs,x,108,n-74);place(Scale,right-68,108,68);
+            place(Inputs,x,108,n-162);place(Scale,right-156,108,67);place(GroupRange,right-83,108,83);
             row(x,137,n,{Choose,Off,Return});
             title(Text1,L"编辑草稿"_ui,x,170,75);place(Title,x+77,170,n-149);place(New,right-66,170,66);
             place(GroupName,x,201,n/2-3);place(OptionName,x+n/2+3,201,n-n/2-3);
             row(x,232,n,{AddGroup,AddOption,AddKey});
-            title(Hint,L"上方控制生效预设。下方的键追加到草稿末项。"_ui,x,261,n);
+            title(Hint,L"新建和追加键组会使用上方的强度。"_ui,x,261,n);
         }else if(page==Rules){
             labelRow(Text1,L"触发信号"_ui,80,Signal);
             place(Diagnostic,x,108,n);
@@ -163,7 +163,7 @@ static LRESULT CALLBACK editPaint(HWND edit,UINT msg,WPARAM a,LPARAM b,UINT_PTR,
             auto& c=skin::panelColors();
             skin::fill(dc,r,c.field);skin::border(dc,r,c.edge);
             r.left+=v->px(5);r.right-=v->px(3);
-            skin::type(dc,r,text,v->font,GetWindowTextLengthW(edit)?c.ink:c.muted);
+            skin::type(dc,r,text,v->font,v->outsideValue(GetDlgCtrlID(edit))?skin::outsideInk():GetWindowTextLengthW(edit)?c.ink:c.muted);
             if(msg==WM_PAINT)EndPaint(edit,&ps);
             return 0;
         }catch(...){}

@@ -95,6 +95,7 @@ void moveCanvas(int newX,int newY){
     SetScrollPos(viewport,SB_HORZ,newX,TRUE);SetScrollPos(viewport,SB_VERT,newY,TRUE);
     scrollX=GetScrollPos(viewport,SB_HORZ);scrollY=GetScrollPos(viewport,SB_VERT);
     SetWindowPos(wnd,nullptr,-scrollX,-scrollY,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    positionRangeAlert();
 }
 void revealControl(HWND item){
     if(!viewport||!item||!IsChild(wnd,item))return;

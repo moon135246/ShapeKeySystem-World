@@ -21,7 +21,7 @@ constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
     PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,Language,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,
-    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,ScaleRange,LastControl=ScaleRange};
+    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,ScaleRange,LastControl=ScaleRange,RangeAlert};
 platform::Registration registration;
 bool pageEnglish{},pageManaged{};
 const wchar_t* baseCaption[LastControl+1]{};
@@ -259,6 +259,7 @@ std::wstring gearCaption(const EquippedRow& row){
     return text;
 }
 linked::WeightSlider weightSlider;
+bool valueOutside=false;
 void showKey(bool updateSource){
     const auto* m=mesh();const auto* k=key();const auto* edit=edited();
     if(updateSource&&!master()){
@@ -274,7 +275,7 @@ void showKey(bool updateSource){
     if(master())can=ix->group->low<ix->group->high&&std::any_of(ix->group->members.begin(),ix->group->members.end(),[](auto a){
         auto& r=outfit->rows[a.row];return outfit->slots[r.part].drawable&&!pinned(r,r.mesh->keys[a.key]);
     });
-    EnableWindow(h(Slider),can);if(h(Source))EnableWindow(h(Source),m&&k&&m->relative);
+    EnableWindow(h(Slider),can);EnableWindow(h(Value),can);if(h(Source))EnableWindow(h(Source),m&&k&&m->relative);
     EnableWindow(h(Release),master()?current->masters.contains(ix->group->id):
         m&&k&&edit&&(m->relative?edit->manual.contains(k->name):edit->time.has_value()));
     if(!master())caption(KeyTitle,k?((m->relative?L"":L"求值时间 · "_ui)+titleAt(*selection()).display(titleMode)):L"请选择形态键"_ui);
@@ -332,11 +333,15 @@ void showKey(bool updateSource){
         if(summary.pins)equipmentCaption+=L"  ·  "+std::to_wstring(summary.pins)+L" 独立"_ui;
         caption(Slot,equipmentCaption);
     }
+    if(updateSource)weightSlider.focus(ix->row,ix->key,master());
     weightSlider.select({lo,hi},m->relative,v,updateSource);
     EnableWindow(h(ScaleRange),can&&weightSlider.available);
     caption(ScaleRange,weightSlider.title());
     weightSlider.show(h(Slider),v);
-    wchar_t value[48];swprintf_s(value,L"%.3f",v);caption(Value,value);
+    if(updateSource||GetFocus()!=h(Value)){
+        valueOutside=m->relative&&WeightRange::beyondUnit(v);
+        wchar_t value[48];swprintf_s(value,L"%.3f",v);caption(Value,value);
+    }
 }
 struct KeyChoice {RowId row;std::string name;bool child=false;};
 KeyChoice selectedKey(){return key()?KeyChoice{rowId(),key()->name,selection()->child}:KeyChoice{};}
@@ -407,7 +412,7 @@ void reloadSlots(){
         if(GetCapture()==h(Slider))ReleaseCapture();
         PostMessageW(wnd,WM_APP+8,0,0);
     }
-    auto previous=selectedKey();opened.clear();filtered.clear();outfit=std::move(fresh);
+    auto previous=selectedKey();opened.clear();filtered.clear();weightSlider={};outfit=std::move(fresh);
     auto badge=embedded?logical(geometry.keyX(),6,76,26):logical(38,112,61,25);InvalidateRect(wnd,&badge,FALSE);
     refreshCharacters();fillKeys(previous);tell(partIssue);
 }
@@ -495,15 +500,15 @@ void adjustGain(int value){
         InvalidateRect(h(BlinkScale),nullptr,FALSE);refreshStatus();
     }
 }
-void changeWeight(){
-    if(cancelDrag)return;
+void changeWeight(float value,bool commit){
+    if(cancelDrag||!IsWindowEnabled(h(Slider)))return;
     auto k=key();auto m=mesh();if(!k||!m)return;
     auto selected=selection();if(!selected)return;
     auto group=selected->master()?selected->group:nullptr;
     if(group&&allPinned(*group)){tell(L"全部网格已独立，请展开后恢复跟随。"_ui);return;}
     const auto* previous=edited();
     bool alreadyManual=group?current->masters.contains(group->id):previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
-    float value=weightSlider.read(h(Slider));
+    value=weightSlider.original.limit(value,m->relative);
     if(edit(true,[&](Profile& p){
         if((p.mode.empty()?legacy->mode:p.mode)=="off")p.mode="manual";
         if(group)p.masters[group->id]=value;
@@ -523,7 +528,39 @@ void changeWeight(){
         if(!alreadyManual)InvalidateRect(h(Keys),nullptr,FALSE);
         InvalidateRect(h(Slider),nullptr,FALSE);
         syncMode();tell(L"手动预览中"_ui);showKey(false);refreshStatus();
+        if(commit&&m->relative&&WeightRange::beyondUnit(value))SendMessageW(wnd,linked::rangeNotice,0,0);
     }
+}
+LRESULT CALLBACK weightInput(HWND box,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR){
+    if(msg==WM_PRINTCLIENT||(msg==WM_PAINT&&GetFocus()!=box)){
+        PAINTSTRUCT ps{};auto dc=msg==WM_PRINTCLIENT?HDC(wp):BeginPaint(box,&ps);
+        RECT r{};GetClientRect(box,&r);const auto& tone=skin::panelColors();
+        skin::fill(dc,r,tone.field);skin::border(dc,r,tone.edge);
+        r.right-=px(6);
+        wchar_t text[48]{};GetWindowTextW(box,text,48);
+        skin::type(dc,r,text,monoFont,valueOutside?skin::outsideInk():tone.brass,DT_RIGHT);
+        if(msg==WM_PAINT)EndPaint(box,&ps);
+        return 0;
+    }
+    if(msg==WM_GETDLGCODE&&wp==VK_RETURN)return DLGC_WANTMESSAGE;
+    if(msg==WM_CHAR&&wp==VK_RETURN)return 0;
+    if(msg==WM_KEYDOWN&&wp==VK_RETURN){
+        const auto text=label(box);wchar_t* end{};
+        float v=wcstof(text.c_str(),&end);
+        if(end==text.c_str()||*end||!std::isfinite(v)){
+            tell(L"请输入有效数值"_ui);SendMessageW(box,EM_SETSEL,0,-1);return 0;
+        }
+        if(ready&&IsWindowEnabled(box)&&key()){
+            SetFocus(h(Slider));
+            weightSlider.select(weightSlider.original,mesh()->relative,v);
+            changeWeight(v,true);
+        }
+        return 0;
+    }
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(box,weightInput,1);
+    auto result=DefSubclassProc(box,msg,wp,lp);
+    if(msg==WM_SETFOCUS||msg==WM_KILLFOCUS||msg==WM_SETTEXT)InvalidateRect(box,nullptr,FALSE);
+    return result;
 }
 void release(){
     auto k=key();if(!k)return;
@@ -584,8 +621,9 @@ bool inGame(){
 void advancedLayout(bool open);
 constexpr bool additionalControl(int id);
 void moveCanvas(int,int);
+#include "范围提醒.inc"
 #include "功能导航.inc"
-void hide(){if(embedded)return;if(activeTab!=TabFace)showTab(TabFace);bool focus=inGame();ShowWindow(wnd,SW_HIDE);if(diagnostic){diagnostic=false;advancedLayout(true);}if(focus&&IsWindow(game))SetForegroundWindow(game);}
+void hide(){if(embedded)return;dismissRangeAlert();if(activeTab!=TabFace)showTab(TabFace);bool focus=inGame();ShowWindow(wnd,SW_HIDE);if(diagnostic){diagnostic=false;advancedLayout(true);}if(focus&&IsWindow(game))SetForegroundWindow(game);}
 void toggle(){
     if(IsWindowVisible(wnd)){hide();return;}
     {std::lock_guard guard(data->lock);++data->reviewRequest;}
@@ -656,14 +694,18 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         }
         return 0;}
     case WM_APP+8:cancelDrag=false;return 0;
+    case linked::rangeNotice:if(ready)showRangeAlert();return 0;
     case WM_HSCROLL:
-        if(ready&&reinterpret_cast<HWND>(lp)==h(Slider))changeWeight();
+        if(ready&&reinterpret_cast<HWND>(lp)==h(Slider))
+            changeWeight(weightSlider.read(h(Slider)),linked::committed(h(Slider),LOWORD(wp)));
         if(ready&&lp&&reinterpret_cast<HWND>(lp)==h(BlinkScale))
             adjustGain(int(SendMessageW(h(BlinkScale),TBM_GETPOS,0,0)));
         return 0;
     case WM_COMMAND:{
         if(!ready||arranging)return 0;
         int id=LOWORD(wp),ev=HIWORD(wp);
+        if(id==RangeAlert&&ev==BN_CLICKED){dismissRangeAlert();return 0;}
+        if(id==Value&&ev==EN_SETFOCUS)tell(L"输入权重，按回车应用"_ui);
         if(id==Language&&ev==BN_CLICKED){
             if(!lang::bound.load())skin::appearance.switchLanguage();
             updateLanguage();return 0;
@@ -739,11 +781,16 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             SetBkColor(dc,dark?skin::panelColors().bg:skin::panelColors().header);SetTextColor(dc,id==Slot?skin::panelColors().ink:skin::panelColors().jade);
             return reinterpret_cast<LRESULT>(dark?brushes().back:brushes().header);
         }
-        bool footer=id!=Value&&id!=KeyTitle;
+        bool footer=id!=KeyTitle;
         SetBkColor(dc,footer?skin::panelColors().bg:skin::panelColors().card);
-        SetTextColor(dc,id==Value?skin::panelColors().brass:id==KeyTitle||id==Slot?skin::panelColors().ink:skin::panelColors().muted);
+        SetTextColor(dc,id==KeyTitle||id==Slot?skin::panelColors().ink:skin::panelColors().muted);
         return reinterpret_cast<LRESULT>(footer?brushes().back:brushes().card);}
     case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{
+        if(reinterpret_cast<HWND>(lp)==h(Value)){
+            auto dc=HDC(wp);auto& tone=skin::panelColors();
+            SetBkColor(dc,tone.field);SetTextColor(dc,tone.ink);
+            return LRESULT(brushes().field);
+        }
         auto dc=reinterpret_cast<HDC>(wp);SetBkColor(dc,skin::panelColors().field);SetTextColor(dc,skin::panelColors().ink);return reinterpret_cast<LRESULT>(brushes().field);}
     }
     return DefWindowProcW(w,msg,wp,lp);
@@ -760,7 +807,7 @@ constexpr bool additionalControl(int id){
 LRESULT CALLBACK focusScroll(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
 HWND child(const wchar_t* type,const wchar_t* text,DWORD style,int id,int x,int y,int width,int height){
     if(embedded&&wcscmp(type,L"STATIC")==0)style|=SS_CENTERIMAGE;
-    HWND item=CreateWindowExW(0,type,text,WS_CHILD|(embedded?0:WS_VISIBLE)|style,px(x),px(!embedded&&y>=70?y+34:y),px(width),px(height),wnd,reinterpret_cast<HMENU>(INT_PTR(id)),nullptr,nullptr);
+    HWND item=CreateWindowExW(0,type,text,WS_CHILD|WS_CLIPSIBLINGS|(embedded?0:WS_VISIBLE)|style,px(x),px(!embedded&&y>=70?y+34:y),px(width),px(height),wnd,reinterpret_cast<HMENU>(INT_PTR(id)),nullptr,nullptr);
     if(!item)return nullptr;
     SendMessageW(item,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     if(embedded&&(style&WS_TABSTOP))SetWindowSubclass(item,focusScroll,2,0);
@@ -821,7 +868,9 @@ void widgets(bool detailsOnly=false){
         SetWindowSubclass(h(Keys),linked::treeInput,6,0);
         keyTip.attach(wnd,h(Keys),tip);
         SetWindowTheme(h(Keys),skin::appearance.panelLight()?L"Explorer":L"DarkMode_Explorer",nullptr);
-        stat(L"",KeyTitle,95,432,383,25);child(L"STATIC",L"",SS_RIGHT|SS_NOPREFIX,Value,508,430,121,30);
+        stat(L"",KeyTitle,95,432,383,25);child(L"EDIT",L"",ES_RIGHT|ES_AUTOHSCROLL|WS_TABSTOP,Value,508,430,121,30);
+        SetWindowSubclass(h(Value),weightInput,1,0);
+        SendMessageW(h(Value),EM_SETLIMITTEXT,24,0);
         SendMessageW(h(KeyTitle),WM_SETFONT,reinterpret_cast<WPARAM>(strongFont),FALSE);
         SendMessageW(h(Value),WM_SETFONT,reinterpret_cast<WPARAM>(monoFont),FALSE);
         child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,Slider,26,460,411,24);

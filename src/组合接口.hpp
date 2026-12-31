@@ -135,7 +135,7 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
                 if(!result.matched&&i->second.blocked)return WSK_UNAVAILABLE;
             }
         }
-        if(value<0||value>1)return WSK_INVALID;
+        if(extended?std::abs(value)>10:WeightRange::beyondUnit(value))return WSK_INVALID;
     }else if(!(name=="combat"||name.starts_with("in."))||std::abs(value)>1e6f)return WSK_INVALID;
     if(a.leases.size()>=4096&&!a.leases.contains(id))return WSK_LIMIT;
     auto& set=a.leases[id];
@@ -154,7 +154,7 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
     if(a.paused)return WSK_DISABLED;
     return result.missing?WSK_PARTIAL:WSK_PENDING;
 }
-inline int submit(const char* sender,WSK_Target who,const WSK_Edit* edits,U count,WSK_Result* results)noexcept{
+inline int submitEdits(const char* sender,WSK_Target who,const WSK_Edit* edits,U count,WSK_Result* results,bool extended)noexcept{
     return locked([&](Registry& r)->int{
         S owner=readString(sender);if(!isOwner(owner)||!count||count>2048||!edits||!results)return WSK_INVALID;
         auto a=r.lookup(who);T now=tick();
@@ -162,11 +162,14 @@ inline int submit(const char* sender,WSK_Target who,const WSK_Edit* edits,U coun
         int status=WSK_OK;
         for(U i=0;i<count;++i){
             auto& out=results[i];out={};
-            out.status=a?applyEdit(*a,owner,edits[i],out,now):WSK_STALE;
+            out.status=a?applyEdit(*a,owner,edits[i],out,now,extended):WSK_STALE;
             if(out.status<0||out.status>=WSK_PARTIAL)status=WSK_PARTIAL;
         }
         return a?status:WSK_STALE;
     });
+}
+inline int submit(const char* sender,WSK_Target who,const WSK_Edit* edits,U count,WSK_Result* results)noexcept{
+    return submitEdits(sender,who,edits,count,results,false);
 }
 inline int keep(const char* sender,WSK_Target who,U ttl,bool release)noexcept{
     return locked([&](Registry& r)->int{

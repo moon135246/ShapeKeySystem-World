@@ -23,6 +23,8 @@ inline constexpr Palette day{
     RGB(152,175,223),RGB(0,107,102),RGB(220,231,255)};
 inline const Palette& colors(bool light){return light?day:night;}
 inline const Palette& panelColors(){return colors(appearance.panelLight());}
+inline COLORREF outsideInk(){return appearance.panelLight()?RGB(175,73,9):RGB(255,176,97);}
+inline COLORREF outsideTrack(){return appearance.panelLight()?RGB(245,193,149):RGB(139,85,51);}
 inline Gdiplus::Color rgb(COLORREF color){return Gdiplus::Color(GetRValue(color),GetGValue(color),GetBValue(color));}
 inline void fill(HDC dc,RECT area,COLORREF color){
     SetDCBrushColor(dc,color);FillRect(dc,&area,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));

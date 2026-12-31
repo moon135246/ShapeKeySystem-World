@@ -48,13 +48,18 @@ S selectedKeyLine(){
     return keyLine(selector(),slider.original,numeric(Precise),!(k->flags&WSK_ABSOLUTE));
 }
 void clearTrials(){masters.clear();pins.clear();initialGroups.clear();}
-void applyKeys(float value,bool release=false,bool initial=false){
+void warnForDraft(){
+    if(auto k=selected();k&&!(k->flags&WSK_ABSOLUTE))
+        warnIfExtended(slider.original.limit(numeric(Precise),true));
+}
+void applyKeys(float value,bool release=false,bool initial=false,bool commit=true){
     auto k=selected();if(!k)return;
     auto g=selectedGroup();
     auto& parent=channel(visible.at(size_t(msg(List,LB_GETCURSEL))));
     WeightRange range{g?g->low:k->low,g?g->high:k->high};
     bool relative=!(k->flags&WSK_ABSOLUTE);
     value=range.limit(value,relative);
+    bool manual=commit&&relative&&!initial&&!release;
     if(initial&&g&&std::all_of(g->members.begin(),g->members.end(),[&](auto m){return keys[m.key].initial==value;}))initial=false;
     std::vector<WSK_Edit> edits;
     auto append=[&](const WSK_Key& item){
@@ -95,6 +100,9 @@ void applyKeys(float value,bool release=false,bool initial=false){
         if(r.status==WSK_CONFLICT)++conflicts;
     }
     if(failed&&failed==results.size()){status(L"当前通道不可用或已暂停"_ui);return;}
+    if(manual)for(auto& r:results)if(r.status==WSK_PENDING&&WeightRange::beyondUnit(r.value)){
+        warnIfExtended(r.value);break;
+    }
     if(g){
         if(release||initial)masters.erase(g->id);else masters[g->id]=value;
         if(initial)initialGroups.insert(g->id);else initialGroups.erase(g->id);

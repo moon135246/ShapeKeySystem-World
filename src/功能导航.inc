@@ -34,6 +34,7 @@ void dropTools(){
 LRESULT CALLBACK paintControl(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
 void showTab(int id){
     if(id==activeTab||id<TabFace||id>TabFiles)return;
+    dismissRangeAlert();
     if(id!=TabFace&&!tools){
         auto next=std::make_shared<studio::View>();
         if(auto row=selectedRow();row&&key()){

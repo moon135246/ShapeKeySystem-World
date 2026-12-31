@@ -52,6 +52,16 @@ void rangeTest(const fs::path& out){
     profile=outfitDefaults(profile,outfit,{},false);
     check(sample(0)==0&&sample(1)==0,"extended value leaked to remote");
     auto& mesh=model->meshes[0];auto& key=mesh.keys[1];
+    for(float v:{-.5f,0.f,1.f,1.5f}){
+        auto live=input;live.mode="auto";live.base["shape"]=v;
+        Control control;control.extended=true;
+        RowSettings manual;manual.manual["shape"]=v;
+        check(resolvePose(live,&manual,control,0,&mesh).weight(key)==v,"manual override in auto mode");
+        auto released=resolvePose(live,nullptr,control,0,&mesh);
+        check(!released.extended&&released.weight(key)==std::clamp(v,0.f,1.f),"automatic signal inherited manual range");
+        auto authored=key;authored.low=-1;authored.high=2;authored.value=v;
+        check(expression::compose(authored,0,0,1)==v,"authored rest lost");
+    }
     for(int extended:{0,1}){
         std::istringstream text("extended_range "+std::to_string(extended)+"\nweight -0.5 shape\n");
         auto config=parseControl(text);auto ctl=input;ctl.base=config.manual;
@@ -73,6 +83,32 @@ void rangeTest(const fs::path& out){
             a.begin(t);a.planFrame(input,t,-1);RowPose pose;a.mix(0,0,pose,nullptr,t);
             if(t==101)check(pose.weight(key)==expected&&a.keys[0].current==expected,"preset range");
         }
+    }
+    {
+        for(auto [strength,expected]:std::initializer_list<std::pair<float,float>>{
+                {-.5f,-.125f},{0.f,.25f},{1.f,1.f},{1.5f,1.375f}}){
+            auto a=make();
+            a.audition=std::make_shared<combo::Preset>(combo::parse("WSK1 tmp local * 0\ngroup+ g - "+
+                std::to_string(strength)+" 0 0 0\noption a\nwhen preview 0 0\nkey -1 * * shape 1\n"));
+            a.begin(1);a.planFrame(input,1,-1);RowPose pose;pose.setManual("shape",.25f);
+            a.mix(0,0,pose,nullptr,1);
+            check(pose.weight(key)==expected&&a.keys[0].current==expected,"signed conditional group from nonzero base");
+            WSK_Edit e{};e.op=WSK_GROUP;e.value=strength;combo::put(e.name,"g");combo::put(e.option,"a");
+            WSK_Result result{};
+            int rc=combo::applyEdit(a,"test",e,result,2);
+            check(rc==(WeightRange::beyondUnit(strength)?WSK_INVALID:WSK_PENDING),"public group contract");
+            check(combo::applyEdit(a,"test",e,result,2,true)==WSK_PENDING&&result.value==strength,"panel group contract");
+            e.value=11;
+            check(combo::applyEdit(a,"test",e,result,2,true)==WSK_INVALID,"out-of-bounds group accepted");
+        }
+        auto a=make();
+        a.audition=std::make_shared<combo::Preset>(combo::parse(
+            "WSK1 tmp local * 0\ngroup+ g - 2 0 0 0\noption a\nwhen preview 0 0\ntrack+ -1 * * shape 0 0 0 -0.5 100 1.5 200 8\n"));
+        for(auto [t,expected]:std::initializer_list<std::pair<unsigned,float>>{{1u,-1.f},{51u,1.f},{101u,3.f},{201u,10.f}}){
+            a.begin(t);a.planFrame(input,t,-1);RowPose pose;a.mix(0,0,pose,nullptr,t);
+            check(pose.weight(key)==expected,"conditional track interpolation or strength cap");
+        }
+        std::cout<<"PASS automatic limits, authored rest, conditional groups, signed track interpolation, UI and SDK limits\n";
     }
     {
         auto a=make();auto& published=a.keys[0];

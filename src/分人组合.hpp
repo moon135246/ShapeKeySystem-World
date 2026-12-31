@@ -65,7 +65,11 @@ struct Blend {
             // extended base, zero group strength must keep that base intact.
             WeightRange range{k.low,k.high};
             bool extend=!(k.flags&WSK_ABSOLUTE)&&(!channel||channel->extended);
-            if(!extend&&range.unit()&&range.outside(base)&&!(k.flags&WSK_ABSOLUTE))
+            // Group strength extrapolates the authored displacement from this
+            // frame's base. Keep legacy channel endpoints bounded even then.
+            if(range.unit()&&!(k.flags&WSK_ABSOLUTE)&&WeightRange::beyondUnit(aim->scale))
+                k.target=range.limit(std::lerp(base,range.limit(aim->value,extend),aim->scale),true);
+            else if(!extend&&range.unit()&&range.outside(base)&&!(k.flags&WSK_ABSOLUTE))
                 k.target=std::lerp(base,range.limit(aim->value),aim->scale);
             else k.target=range.limit(std::lerp(base,aim->value,aim->scale),extend);
         }

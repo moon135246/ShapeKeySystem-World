@@ -161,6 +161,7 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     const bool light=appearance.panelLight();
     if(d.CtlType==ODT_BUTTON){
         int id=int(d.CtlID);
+        if(id==RangeAlert){drawRangeAlert(d);return true;}
         if(id==Language){
             fill(dc,r,tone.header);
             auto ink=chosen?tone.ink:tone.brass;
@@ -296,21 +297,30 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
         RECT track{std::max(px(3),half),cy-px(2),r.right-std::max(px(3),half),cy+px(2)};
         fill(dc,track,tone.edge);auto used=track;used.right=std::clamp(x,int(track.left),int(track.right));
         int ticks=int(SendMessageW(control,TBM_GETRANGEMAX,0,0));
-        if((id==Slider||id==studio::Weight)&&ticks>1000){
+        bool outside=false;
+        if(id!=BlinkScale&&ticks>1000){
             // Signed distance from neutral. Reference strokes mark 0 and 1.
             int zero=ticks==3000?1000:10000;
-            auto mark=[&](int pos){
-                int tx=track.left+MulDiv(track.right-track.left,pos,ticks);
-                line(dc,tx,cy-px(6),tx,cy+px(5),tone.muted);return tx;
-            };
-            used.left=mark(zero);mark(zero+1000);
+            int pos=int(SendMessageW(control,TBM_GETPOS,0,0));
+            outside=pos<zero||pos>zero+1000;
+            auto tick=[&](int p){return track.left+MulDiv(track.right-track.left,p,ticks);};
+            int a=tick(zero),b=tick(zero+1000);
+            if(enabled){
+                fill(dc,{track.left,track.top,a,track.bottom},outsideTrack());
+                fill(dc,{b,track.top,track.right,track.bottom},outsideTrack());
+            }
+            used.left=a;
             if(used.left>used.right)std::swap(used.left,used.right);
-        }
-        if(enabled)fill(dc,used,tone.brass);
+            if(enabled){
+                fill(dc,used,outside?outsideInk():tone.brass);
+                if(pos>zero+1000)fill(dc,{a,track.top,b,track.bottom},tone.brass);
+            }
+            for(int tx:{a,b})line(dc,tx,cy-px(6),tx,cy+px(5),tone.muted);
+        }else if(enabled)fill(dc,used,tone.brass);
         for(int i=0;i<=20;++i){int tx=track.left+MulDiv(track.right-track.left,i,20);line(dc,tx,cy+px(5),tx,cy+px(8),tone.edge);}
         Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         int radius=px(7);Gdiplus::Point pts[]={{x-radius,cy},{x,cy-radius},{x+radius,cy},{x,cy+radius}};
-        Gdiplus::Pen outline(rgb(enabled?tone.brass:tone.soft),float(px(2)));
+        Gdiplus::Pen outline(rgb(enabled?(outside?outsideInk():tone.brass):tone.soft),float(px(2)));
         Gdiplus::SolidBrush center(appearance.panelLight()?rgb(tone.field):Gdiplus::Color(26,42,52));g.FillPolygon(&center,pts,4);g.DrawPolygon(&outline,pts,4);
         if(focused)focusBorder(dc,r);
     }else{

@@ -8,19 +8,39 @@
 #pragma comment(lib,"comdlg32.lib")
 
 namespace sks::linked {
+// Both standalone and Hub tool pages report successful user actions to
+// their owning panel. Never publish a warning from the animation thread.
+inline constexpr UINT rangeNotice=WM_APP+41;
+inline bool committed(HWND bar,UINT code){
+    return code==TB_ENDTRACK||(code!=TB_THUMBTRACK&&GetCapture()!=bar);
+}
 // View scale only. Cycling the button never sends an edit or rewrites a
 // model. A thousand ticks per unit keeps zero and one exactly reachable.
 struct WeightSlider {
     int mode{};
     bool available{};
     WeightRange original{};
+    // Keep the chosen scale local to this control, outfit and row. The
+    // linked master and its first child can share the same mesh/key index.
+    using Row=std::tuple<size_t,size_t,bool>;
+    Row row{};
+    std::map<Row,int> scales;
+    void focus(size_t mesh,size_t key,bool master){
+        row={mesh,key,master};
+        auto remembered=scales.find(row);
+        mode=remembered==scales.end()?0:remembered->second;
+    }
     void select(WeightRange bounds,bool relative,float value,bool reveal=true){
         original=bounds;
         available=relative&&bounds.unit();
         if(reveal&&available&&range().outside(value))
             mode=bounds.expanded(1).outside(value)?2:1;
     }
-    void cycle(){if(available)mode=(mode+1)%3;}
+    void cycle(){
+        if(!available)return;
+        mode=(mode+1)%3;
+        if(mode)scales[row]=mode;else scales.erase(row);
+    }
     int scale()const{return available?mode:0;}
     WeightRange range()const{return original.expanded(scale());}
     const wchar_t* title()const{
@@ -101,7 +121,7 @@ enum Id {
     Config,Load,Select,Groups,Options,Scale,Choose,Off,Return,Title,GroupName,OptionName,
     New,AddGroup,AddOption,AddKey,Merge,Alias,Note,Label,Doc,Preview,Stop,Undo,Redo,
     Save,Import,Export,Info,StartRec,Signal,Map,Min,Max,Rule,Poke,Inputs,CaptureAll,Diagnostic,ActorLabel,PresetLabel,PageTitle,FilterLabel,Text1,Text2,Text3,Text4,Hint,FileTitle,
-    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,NameMode,Speech,Meal,ScaleRange,EndId=ScaleRange
+    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,NameMode,Speech,Meal,ScaleRange,GroupRange,EndId=GroupRange
 };
 struct Memory {W text,group,option,title;bool dirty{};};
 struct View:std::enable_shared_from_this<View> {
@@ -173,7 +193,7 @@ struct View:std::enable_shared_from_this<View> {
         for(auto p:{L"直线"_ui,L"平滑"_ui,L"缓入"_ui,L"缓出"_ui,L"阶跃"_ui})add(Curve,p);
         for(auto p:{L"本机与选档"_ui,L"队友"_ui,L"全部 NPC"_ui,L"演出角色"_ui,L"所有角色"_ui})add(Scope,p);
         add(Loop,L"播放后保持"_ui);add(Loop,L"循环往返"_ui);add(Combine,L"同时满足"_ui);add(Combine,L"任一满足"_ui);
-        btn(ScaleRange,L"模型范围");btn(Speech,L"说话示例");btn(Meal,L"进食示例");
+        btn(ScaleRange,L"模型范围");btn(GroupRange,L"范围 0 ~ 1");btn(Speech,L"说话示例");btn(Meal,L"进食示例");
         btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
         btn(Take,L"收回所有来源");btn(Apply,L"设定");btn(Initial,L"初始值");btn(Follow,L"恢复跟随");btn(All,L"清除试调");
         btn(Label,L"加入别名与备注");btn(Map,L"添加映射");btn(Rule,L"新建规则");btn(ExtraRule,L"追加条件");
@@ -202,7 +222,7 @@ struct View:std::enable_shared_from_this<View> {
         SendMessageW(tooltip.window,TTM_POP,0,0);
         if(auto a=U(index(Who));a<actors.size())status(actors[a].name+L"  ·  "+actors[a].count);
         else status(actors.empty()?L"等待带形态键的装备，可先导入预设"_ui:L"请在上方选择编辑角色"_ui);
-        selectKey(true);
+        selectKey(true);set(GroupRange,groupSlider.title());
         set(Live,L"");
         channelMode=-1;
         if(!namedDraft&&GetWindowTextLengthW(h(Doc))==0){
@@ -247,6 +267,14 @@ struct View:std::enable_shared_from_this<View> {
     }
 #include "同名试调.inc"
     linked::WeightSlider slider;
+    linked::WeightSlider groupSlider{0,true,{0,1}};
+    void showStrength(float v,bool reveal=true){
+        groupSlider.select({0,1},true,v,reveal);
+        groupSlider.show(h(Inputs),v);set(GroupRange,groupSlider.title());
+    }
+    void warnIfExtended(float v){
+        if(WeightRange::beyondUnit(v))SendMessageW(GetParent(w),linked::rangeNotice,0,0);
+    }
     void showRange(){
         EnableWindow(h(ScaleRange),slider.available);
         set(ScaleRange,slider.title());
@@ -264,6 +292,7 @@ struct View:std::enable_shared_from_this<View> {
         set(Alias,k->flags&WSK_TRANSLATED?L"":wide(k->alias));set(Note,wide(k->note));
         float v=g?(masters.contains(g->id)?masters.at(g->id):summary(*g).value):k->current;
         set(Precise,wide(number(v)));
+        slider.focus(k->mesh,k->id,g!=nullptr);
         slider.select({g?g->low:k->low,g?g->high:k->high},!(k->flags&WSK_ABSOLUTE),v);
         showRange();slider.show(h(Weight),v);
     }
@@ -300,7 +329,7 @@ struct View:std::enable_shared_from_this<View> {
             if(e.type==WSK_LIST_OPTION){
                 if(e.selected)sel=int(msg(Options,CB_GETCOUNT));add(Options,wide(e.option));
             }else if(e.type==WSK_LIST_GROUP){
-                set(Scale,wide(number(e.scale)));msg(Inputs,TBM_SETPOS,1,int(e.scale*1000));
+                set(Scale,wide(number(e.scale)));showStrength(e.scale);
                 if(e.missing)status(L"当前选项缺少 "_ui+std::to_wstring(e.missing)+L" 个键或输入"_ui);
                 else if(e.status==WSK_CONFLICT)status(L"部分键由优先级更高的来源控制"_ui);
             }
@@ -315,6 +344,7 @@ struct View:std::enable_shared_from_this<View> {
         bool child=joined&&preserve&&children[size_t(msg(List,LB_GETCURSEL))];
         if(switching){
             if(GetCapture()==h(Weight))SendMessageW(h(Weight),WM_CANCELMODE,0,0);
+            slider={};groupSlider={0,true,{0,1}};set(Scale,L"1");showStrength(1);
             clearTrials();opened.clear();recordKey=0;record.clear();set(StartRec,L"录制选中键"_ui);
         }
         visible.clear();children.clear();target=next;
@@ -389,19 +419,32 @@ struct View:std::enable_shared_from_this<View> {
         if(labels::failed)status(L"译名文件读取失败，继续使用之前的词库"_ui);
         else if(!db.error.empty())status(L"预设加载失败，保留原有内容  ·  "_ui+wide(db.error));
     }
+    bool outsideValue(int id){
+        if(id!=Scale&&id!=Precise)return false;
+        if(id==Precise){auto k=selected();if(!k||(k->flags&WSK_ABSOLUTE))return false;}
+        auto val=value(id);wchar_t* end{};auto x=wcstof(val.c_str(),&end);
+        return end!=val.c_str()&&!*end&&std::isfinite(x)&&WeightRange::beyondUnit(x);
+    }
     float numeric(int id){
         auto val=value(id);wchar_t* end{};auto x=wcstof(val.c_str(),&end);
         check(end!=val.c_str()&&!*end&&std::isfinite(x),"invalid number");return x;
     }
-    void send(WSK_Edit e){
+    bool send(WSK_Edit e){
         e.priority=100;e.ttlMs=2000;
-        WSK_Result result{};int rc=submit(player,target,&e,1,&result);
+        WSK_Result result{};int rc=submitEdits(player,target,&e,1,&result,e.op==WSK_GROUP);
         status(rc<0?L"实例已变更，请重新选择"_ui:result.status==WSK_CONFLICT?L"已由其他来源控制"_ui:
            result.status==WSK_UNAVAILABLE?L"当前通道不可用，请检查原脸和装备"_ui:
            result.status==WSK_PARTIAL?L"部分键缺失，保留有效项"_ui:result.status==WSK_DISABLED?L"当前已暂停"_ui:
            result.status<0?L"目标不存在或数值超出范围"_ui:e.release?L"已归还"_ui:L"本次试调生效，返回表情页时归还"_ui);
+        return rc>=0&&(result.status==WSK_PENDING||result.status==WSK_PARTIAL);
     }
-    void adjust(float v){applyKeys(v);}
+    void chooseGroup(int id,bool commit){
+        if(value(Groups).empty()||(id==Choose&&value(Options).empty()))return;
+        WSK_Edit e{};e.op=WSK_GROUP;e.enterMs=e.exitMs=180;e.curve=1;
+        put(e.name,utf(value(Groups)));if(id==Choose)put(e.option,utf(value(Options)));
+        e.release=id==Return;e.value=id==Choose?numeric(Scale):0;
+        if(send(e)&&id==Choose&&commit){showStrength(e.value);warnIfExtended(e.value);}
+    }
     S selector(){
         auto k=selected();check(k,"no key");
         return selectedGroup()?groupSelector(*k):exactSelector(*k);
@@ -536,7 +579,8 @@ struct View:std::enable_shared_from_this<View> {
             set(NameMode,labels::formatMode(displayMode));layout(page,dpi);InvalidateRect(h(List),nullptr,TRUE);break;
         case Scan:labels::reload=true;rescan();status(L"已申请重扫，装备代次将更新"_ui);break;
         case ScaleRange:if(k){float v=numeric(Precise);slider.cycle();showRange();slider.show(h(Weight),v);}break;
-        case Apply:adjust(numeric(Precise));break;
+        case GroupRange:{auto v=numeric(Scale);groupSlider.cycle();showStrength(v,false);break;}
+        case Apply:applyKeys(numeric(Precise));break;
         case Merge:joined=msg(Merge,BM_GETCHECK)==BST_CHECKED;refresh();break;
         case Initial:if(k)applyKeys(k->initial,false,true);break;
         case Follow:applyKeys(0,true);break;
@@ -547,10 +591,7 @@ struct View:std::enable_shared_from_this<View> {
             break;
         }
         case Select:if(index(Config)<0){status(L"请选择预设，或到预设管理导入文件"_ui);break;}e.op=WSK_PRESET;put(e.name,utf(value(Config)));send(e);break;
-        case Choose:case Off:case Return:
-            if(value(Groups).empty()||(id==Choose&&value(Options).empty()))break;
-            e.op=WSK_GROUP;put(e.name,utf(value(Groups)));if(id==Choose)put(e.option,utf(value(Options)));
-            e.release=id==Return;e.value=id==Choose?numeric(Scale):0;send(e);break;
+        case Choose:case Off:case Return:chooseGroup(id,true);break;
         case New:case AddGroup:case AddOption:{
             if(id!=New&&draft().empty()){status(L"请先新建草稿，或在捏脸页加入当前键"_ui);break;}
             S title=utf(value(Title)),group=utf(value(GroupName)),option=utf(value(OptionName));
@@ -560,14 +601,18 @@ struct View:std::enable_shared_from_this<View> {
                 check(k,"select a model");
                 line=header();
             }
-            if(id!=AddOption)line+="group "+quote(group)+" "+quote(option)+" 1 180 180 1\n";
-            doc(line+"option "+quote(option)+"\n",id!=New);status(L"已建选项，请加入当前键或添加轨道、映射"_ui);break;
+            float strength=id==AddOption?1.f:numeric(Scale);
+            check(std::abs(strength)<=10,"group strength must be in [-10, 10]");
+            if(id!=AddOption)line+=(WeightRange::beyondUnit(strength)?"group+ ":"group ")+quote(group)+" "+quote(option)+" "+number(strength)+" 180 180 1\n";
+            doc(line+"option "+quote(option)+"\n",id!=New);status(L"已建选项，请加入当前键或添加轨道、映射"_ui);
+            if(id!=AddOption){showStrength(strength);warnIfExtended(strength);}
+            break;
         }
         case CaptureAll:{
             S rows=captureTrials();
             check(!rows.empty(),"no edited keys");appendAction(rows);break;
         }
-        case AddKey:appendAction(selectedKeyLine());break;
+        case AddKey:appendAction(selectedKeyLine());warnForDraft();break;
         case Label:if(k){check(!value(Alias).empty(),"missing alias");doc((draft().empty()?header():S{})+"label "+quote(k->name)+" "+quote(utf(value(GroupName)))+" "+quote(utf(value(Alias)))+" "+
                          quote(value(Note).empty()?"-":utf(value(Note)))+"\n",true);}break;
         case Map:mapping(false);break;
@@ -619,7 +664,7 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
             int id=GetDlgCtrlID(HWND(b));const auto& c=skin::panelColors();
             bool box=m==WM_CTLCOLOREDIT||m==WM_CTLCOLORLISTBOX;
             bool bar=id==ActorLabel||id==PresetLabel||id==Info;
-            auto dc=HDC(a);SetTextColor(dc,id==Diagnostic||id==Live||id==CaptureInfo?c.jade:
+            auto dc=HDC(a);SetTextColor(dc,v->outsideValue(id)?skin::outsideInk():id==Diagnostic||id==Live||id==CaptureInfo?c.jade:
                 id==PageTitle||id==FileTitle?c.brass:box||id==Info?c.ink:c.muted);
             SetBkMode(dc,OPAQUE);SetBkColor(dc,box?c.field:bar?c.card:c.bg);
             SetDCBrushColor(dc,GetBkColor(dc));return (LRESULT)GetStockObject(DC_BRUSH);
@@ -635,9 +680,10 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
         case WM_TIMER:v->timer();return 0;
         case WM_HSCROLL:
             if((HWND)b==v->h(Weight)){
-                if(v->selected())v->adjust(v->slider.read(v->h(Weight)));
+                if(v->selected())v->applyKeys(v->slider.read(v->h(Weight)),false,false,linked::committed(HWND(b),LOWORD(a)));
             }else if((HWND)b==v->h(Inputs)){
-                v->set(Scale,wide(number(float(v->msg(Inputs,TBM_GETPOS))/1000)));v->command(Choose,BN_CLICKED);
+                v->set(Scale,wide(number(v->groupSlider.read(HWND(b)))));
+                v->chooseGroup(Choose,linked::committed(HWND(b),LOWORD(a)));
             }return 0;
         case WM_CLOSE:return 0;
         case WM_DESTROY:v->suspend();SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);return 0;

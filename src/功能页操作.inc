@@ -53,7 +53,7 @@ void appendAction(const S& action,bool capture=false){
     S prefix=empty?header()+groupStart():"";
     if(!empty){
         std::istringstream text(draft());S line,type;bool grouped=false;
-        while(std::getline(text,line)){std::istringstream f(line);if(f>>type&&type=="group"){grouped=true;break;}}
+        while(std::getline(text,line)){std::istringstream f(line);if(f>>type&&(type=="group"||type=="group+")){grouped=true;break;}}
         if(!grouped)prefix=groupStart();
     }
     if(capture)prefix+="capture\n";
@@ -82,7 +82,7 @@ void makeCondition(bool extra){
         S rows="group "+quote(name)+" - 1 180 180 1\noption "+(lang::english()?"Trigger":"触发")+"\n";
         if(index(Combine)==1)rows+="any\n";
         rows+=rule+selectedKeyLine();
-        parse(text+"\n"+prefix+rows);doc(prefix+rows,true);
+        parse(text+"\n"+prefix+rows);doc(prefix+rows,true);warnForDraft();
     }
     status(L"规则已加入草稿。预览后满足条件才会生效"_ui);
 }
@@ -104,7 +104,7 @@ void makeTrack(){
         auto& item=keys[m.key];
         if(item.initial!=k->initial)rows+=line(exactSelector(item),item.initial);
     }
-    appendAction(rows);
+    appendAction(rows);warnForDraft();
 }
 void sampleAnimation(int id){
     if(index(Who)<0||actors.at(index(Who)).actor.kind>WSK_PREVIEW){
