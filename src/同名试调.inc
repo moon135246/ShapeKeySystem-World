@@ -48,9 +48,13 @@ S selectedKeyLine(){
     return keyLine(selector(),slider.original,numeric(Precise),!(k->flags&WSK_ABSOLUTE));
 }
 void clearTrials(){masters.clear();pins.clear();initialGroups.clear();}
-void warnForDraft(){
-    if(auto k=selected();k&&!(k->flags&WSK_ABSOLUTE))
-        warnIfExtended(slider.original.limit(numeric(Precise),true));
+void acceptDraftWeight(){
+    auto k=selected();if(!k)return;
+    bool relative=!(k->flags&WSK_ABSOLUTE);
+    float weight=slider.original.limit(numeric(Precise),relative);
+    slider.select(slider.original,relative,weight);
+    slider.show(h(Weight));
+    if(relative)warnIfExtended(weight);
 }
 void applyKeys(float value,bool release=false,bool initial=false,bool commit=true){
     auto k=selected();if(!k)return;
@@ -109,7 +113,7 @@ void applyKeys(float value,bool release=false,bool initial=false,bool commit=tru
     }else if(release)pins.erase(k->id);else pins.insert(k->id);
     if(!release){
         set(Precise,wide(number(value)));
-        slider.select(range,relative,value);showRange();slider.show(h(Weight),value);
+        slider.select(range,relative,value,commit);slider.show(h(Weight));
     }
     InvalidateRect(h(List),nullptr,FALSE);
     status(failed?L"部分键不可用"_ui:conflicts?L"部分键已由其他来源控制"_ui:release?L"已恢复跟随"_ui:

@@ -65,11 +65,11 @@ void arrangeControls(){
     SendMessageW(h(Keys),LB_SETITEMHEIGHT,0,px(24));
     int y=a.weightY;
     place(KeyTitle,100,y+4,right-240,24);place(Value,right-134,y+1,122,28);
-    place(Slider,22,y+29,right-224,24);place(ScaleRange,right-193,y+29,89,23);place(Release,right-97,y+29,85,23);
+    place(Slider,22,y+29,right-128,24);place(Release,right-97,y+29,85,23);
     y=a.footerY;
     place(Advanced,15,y+6,115,26);
     place(Status,139,y+6,right-278,26);
-    if(!expanded||diagnostic)place(SaveState,right-124,y+6,124,26);
+    place(SaveState,right-124,y+6,124,26);
     if(!expanded)return;
     y=a.advancedY;
     int modeX=MulDiv(a.width,59,100);
@@ -87,7 +87,7 @@ void arrangeControls(){
         place(BlinkPeak,right-278,y+96,172,26);place(BlinkDefault,right-101,y+95,101,27);
         place(PanelLight,67,y+133,46,25);place(PanelDark,113,y+133,46,25);
         place(MirrorLight,233,y+133,46,25);place(MirrorDark,279,y+133,46,25);
-        place(SaveState,right-229,y+133,117,25);place(Save,right-101,y+132,101,27);
+        combo(ScaleRange,391,y+132,std::min(149,right-502));place(Save,right-101,y+132,101,27);
     }
 }
 void moveCanvas(int newX,int newY){

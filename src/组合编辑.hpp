@@ -14,49 +14,34 @@ inline constexpr UINT rangeNotice=WM_APP+41;
 inline bool committed(HWND bar,UINT code){
     return code==TB_ENDTRACK||(code!=TB_THUMBTRACK&&GetCapture()!=bar);
 }
-// View scale only. Cycling the button never sends an edit or rewrites a
-// model. A thousand ticks per unit keeps zero and one exactly reachable.
+// View only. Keep the global preference separate from the value being
+// displayed. A drag retains its coordinate system until the user commits.
 struct WeightSlider {
-    int mode{};
     bool available{};
     WeightRange original{};
-    // Keep the chosen scale local to this control, outfit and row. The
-    // linked master and its first child can share the same mesh/key index.
-    using Row=std::tuple<size_t,size_t,bool>;
-    Row row{};
-    std::map<Row,int> scales;
-    void focus(size_t mesh,size_t key,bool master){
-        row={mesh,key,master};
-        auto remembered=scales.find(row);
-        mode=remembered==scales.end()?0:remembered->second;
-    }
+    float displayed{};
+    int required{};
     void select(WeightRange bounds,bool relative,float value,bool reveal=true){
         original=bounds;
         available=relative&&bounds.unit();
-        if(reveal&&available&&range().outside(value))
-            mode=bounds.expanded(1).outside(value)?2:1;
+        displayed=value;
+        if(reveal){
+            required=0;
+            if(available&&bounds.outside(value))required=bounds.expanded(1).outside(value)?2:1;
+        }
     }
-    void cycle(){
-        if(!available)return;
-        mode=(mode+1)%3;
-        if(mode)scales[row]=mode;else scales.erase(row);
-    }
-    int scale()const{return available?mode:0;}
+    int scale()const{return available?std::max(required,skin::appearance.weightRange()):0;}
     WeightRange range()const{return original.expanded(scale());}
-    const wchar_t* title()const{
-        if(!available)return L"模型范围"_ui;
-        return scale()==2?L"−10 ~ 10":scale()==1?L"−1 ~ 2":L"范围 0 ~ 1"_ui;
-    }
     int ticks()const{return scale()==2?20000:scale()==1?3000:1000;}
     float read(HWND bar)const{
         int pos=int(SendMessageW(bar,TBM_GETPOS,0,0));
         if(scale())return float(pos+(scale()==1?-1000:-10000))/1000;
         return std::lerp(original.low,original.high,float(pos)/1000);
     }
-    void show(HWND bar,float value)const{
+    void show(HWND bar)const{
         if(GetCapture()==bar)return;
         auto [lo,hi]=range();
-        int n=ticks(),pos=hi>lo?int(std::lround(n*std::clamp((value-lo)/(hi-lo),0.f,1.f))):0;
+        int n=ticks(),pos=hi>lo?int(std::lround(n*std::clamp((displayed-lo)/(hi-lo),0.f,1.f))):0;
         if(SendMessageW(bar,TBM_GETRANGEMAX,0,0)!=n)SendMessageW(bar,TBM_SETRANGEMAX,TRUE,n);
         if(SendMessageW(bar,TBM_GETPOS,0,0)!=pos)SendMessageW(bar,TBM_SETPOS,TRUE,pos);
     }
@@ -121,7 +106,7 @@ enum Id {
     Config,Load,Select,Groups,Options,Scale,Choose,Off,Return,Title,GroupName,OptionName,
     New,AddGroup,AddOption,AddKey,Merge,Alias,Note,Label,Doc,Preview,Stop,Undo,Redo,
     Save,Import,Export,Info,StartRec,Signal,Map,Min,Max,Rule,Poke,Inputs,CaptureAll,Diagnostic,ActorLabel,PresetLabel,PageTitle,FilterLabel,Text1,Text2,Text3,Text4,Hint,FileTitle,
-    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,NameMode,Speech,Meal,ScaleRange,GroupRange,EndId=GroupRange
+    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,NameMode,Speech,Meal,EndId=Meal
 };
 struct Memory {W text,group,option,title;bool dirty{};};
 struct View:std::enable_shared_from_this<View> {
@@ -193,7 +178,7 @@ struct View:std::enable_shared_from_this<View> {
         for(auto p:{L"直线"_ui,L"平滑"_ui,L"缓入"_ui,L"缓出"_ui,L"阶跃"_ui})add(Curve,p);
         for(auto p:{L"本机与选档"_ui,L"队友"_ui,L"全部 NPC"_ui,L"演出角色"_ui,L"所有角色"_ui})add(Scope,p);
         add(Loop,L"播放后保持"_ui);add(Loop,L"循环往返"_ui);add(Combine,L"同时满足"_ui);add(Combine,L"任一满足"_ui);
-        btn(ScaleRange,L"模型范围");btn(GroupRange,L"范围 0 ~ 1");btn(Speech,L"说话示例");btn(Meal,L"进食示例");
+        btn(Speech,L"说话示例");btn(Meal,L"进食示例");
         btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
         btn(Take,L"收回所有来源");btn(Apply,L"设定");btn(Initial,L"初始值");btn(Follow,L"恢复跟随");btn(All,L"清除试调");
         btn(Label,L"加入别名与备注");btn(Map,L"添加映射");btn(Rule,L"新建规则");btn(ExtraRule,L"追加条件");
@@ -222,7 +207,7 @@ struct View:std::enable_shared_from_this<View> {
         SendMessageW(tooltip.window,TTM_POP,0,0);
         if(auto a=U(index(Who));a<actors.size())status(actors[a].name+L"  ·  "+actors[a].count);
         else status(actors.empty()?L"等待带形态键的装备，可先导入预设"_ui:L"请在上方选择编辑角色"_ui);
-        selectKey(true);set(GroupRange,groupSlider.title());
+        selectKey(true);
         set(Live,L"");
         channelMode=-1;
         if(!namedDraft&&GetWindowTextLengthW(h(Doc))==0){
@@ -245,7 +230,7 @@ struct View:std::enable_shared_from_this<View> {
             child(id,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP);
             msg(id,TBM_SETRANGE,1,MAKELONG(0,1000));
         }
-        msg(Inputs,TBM_SETPOS,1,1000);
+        showStrength(1);
         child(Merge,L"BUTTON",L"合并同名键"_ui,BS_AUTOCHECKBOX|WS_TABSTOP);msg(Merge,BM_SETCHECK,BST_CHECKED);
         child(Doc,L"EDIT",L"",ES_MULTILINE|ES_WANTRETURN|ES_AUTOVSCROLL|WS_HSCROLL|WS_VSCROLL|WS_BORDER|WS_TABSTOP);
         msg(Doc,EM_SETLIMITTEXT,1048576);
@@ -267,20 +252,21 @@ struct View:std::enable_shared_from_this<View> {
     }
 #include "同名试调.inc"
     linked::WeightSlider slider;
-    linked::WeightSlider groupSlider{0,true,{0,1}};
-    void showStrength(float v,bool reveal=true){
-        groupSlider.select({0,1},true,v,reveal);
-        groupSlider.show(h(Inputs),v);set(GroupRange,groupSlider.title());
+    linked::WeightSlider groupSlider;
+    void showStrength(float v){
+        groupSlider.select({0,1},true,v);
+        groupSlider.show(h(Inputs));
+    }
+    void refreshScales(){
+        // Do not reselect the key or overwrite unfinished numeric edits.
+        if(selected())slider.show(h(Weight));
+        groupSlider.show(h(Inputs));
     }
     void warnIfExtended(float v){
         if(WeightRange::beyondUnit(v))SendMessageW(GetParent(w),linked::rangeNotice,0,0);
     }
-    void showRange(){
-        EnableWindow(h(ScaleRange),slider.available);
-        set(ScaleRange,slider.title());
-    }
     void selectKey(bool textOnly=false){
-        auto k=selected();if(!k){slider.select({},false,0);showRange();set(Detail,L"");set(Live,L"");return;}
+        auto k=selected();if(!k){slider.select({},false,0);set(Detail,L"");set(Live,L"");return;}
         auto g=selectedGroup();
         if(g){
             auto v=summary(*g);
@@ -288,13 +274,12 @@ struct View:std::enable_shared_from_this<View> {
                 std::to_wstring(g->members.size())+L" 个网格"_ui+(v.count<g->members.size()?L" · 缺原脸输入"_ui:L""));
         }
         else set(Detail,((k->flags&WSK_NO_FACE_INPUT)?(blocked(*k)?L"无原脸输入 · 暂不可用  "_ui:L"仅装备 · 无原脸输入  "_ui):L"")+part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
-        if(textOnly){showRange();return;}
+        if(textOnly)return;
         set(Alias,k->flags&WSK_TRANSLATED?L"":wide(k->alias));set(Note,wide(k->note));
         float v=g?(masters.contains(g->id)?masters.at(g->id):summary(*g).value):k->current;
         set(Precise,wide(number(v)));
-        slider.focus(k->mesh,k->id,g!=nullptr);
         slider.select({g?g->low:k->low,g?g->high:k->high},!(k->flags&WSK_ABSOLUTE),v);
-        showRange();slider.show(h(Weight),v);
+        slider.show(h(Weight));
     }
     void filter(){
         displayMode=skin::appearance.keyNames();set(NameMode,labels::formatMode(displayMode));
@@ -344,7 +329,7 @@ struct View:std::enable_shared_from_this<View> {
         bool child=joined&&preserve&&children[size_t(msg(List,LB_GETCURSEL))];
         if(switching){
             if(GetCapture()==h(Weight))SendMessageW(h(Weight),WM_CANCELMODE,0,0);
-            slider={};groupSlider={0,true,{0,1}};set(Scale,L"1");showStrength(1);
+            slider={};set(Scale,L"1");showStrength(1);
             clearTrials();opened.clear();recordKey=0;record.clear();set(StartRec,L"录制选中键"_ui);
         }
         visible.clear();children.clear();target=next;
@@ -439,7 +424,11 @@ struct View:std::enable_shared_from_this<View> {
         return rc>=0&&(result.status==WSK_PENDING||result.status==WSK_PARTIAL);
     }
     void chooseGroup(int id,bool commit){
-        if(value(Groups).empty()||(id==Choose&&value(Options).empty()))return;
+        if(value(Groups).empty()||(id==Choose&&value(Options).empty())){
+            // The same slider sets the strength of a group being drafted.
+            if(id==Choose&&commit)showStrength(numeric(Scale));
+            return;
+        }
         WSK_Edit e{};e.op=WSK_GROUP;e.enterMs=e.exitMs=180;e.curve=1;
         put(e.name,utf(value(Groups)));if(id==Choose)put(e.option,utf(value(Options)));
         e.release=id==Return;e.value=id==Choose?numeric(Scale):0;
@@ -578,8 +567,6 @@ struct View:std::enable_shared_from_this<View> {
             skin::appearance.cycleNames();displayMode=skin::appearance.keyNames();
             set(NameMode,labels::formatMode(displayMode));layout(page,dpi);InvalidateRect(h(List),nullptr,TRUE);break;
         case Scan:labels::reload=true;rescan();status(L"已申请重扫，装备代次将更新"_ui);break;
-        case ScaleRange:if(k){float v=numeric(Precise);slider.cycle();showRange();slider.show(h(Weight),v);}break;
-        case GroupRange:{auto v=numeric(Scale);groupSlider.cycle();showStrength(v,false);break;}
         case Apply:applyKeys(numeric(Precise));break;
         case Merge:joined=msg(Merge,BM_GETCHECK)==BST_CHECKED;refresh();break;
         case Initial:if(k)applyKeys(k->initial,false,true);break;
@@ -612,7 +599,7 @@ struct View:std::enable_shared_from_this<View> {
             S rows=captureTrials();
             check(!rows.empty(),"no edited keys");appendAction(rows);break;
         }
-        case AddKey:appendAction(selectedKeyLine());warnForDraft();break;
+        case AddKey:appendAction(selectedKeyLine());acceptDraftWeight();break;
         case Label:if(k){check(!value(Alias).empty(),"missing alias");doc((draft().empty()?header():S{})+"label "+quote(k->name)+" "+quote(utf(value(GroupName)))+" "+quote(utf(value(Alias)))+" "+
                          quote(value(Note).empty()?"-":utf(value(Note)))+"\n",true);}break;
         case Map:mapping(false);break;

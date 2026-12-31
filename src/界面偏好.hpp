@@ -14,14 +14,16 @@ class Appearance {
     std::string original;
     bool writable=false,existed=false;
     static constexpr unsigned panelBit=1,mirrorBit=2,englishBit=16,defaults=mirrorBit;
-    static constexpr unsigned revision=32;
+    static constexpr unsigned rangeShift=5,rangeMask=3u<<rangeShift,revision=1u<<(rangeShift+2);
     std::atomic<unsigned long long> intent{defaults},failed{0};
     unsigned long long processed=defaults;
     static std::string encode(unsigned bits){
         return std::string("[Appearance]\r\nPanel=")+(bits&panelBit?"Dark":"Light")+
                "\r\nMirror="+(bits&mirrorBit?"Dark":"Light")+"\r\n"+
                ((bits&12)==4?"KeyNames=Raw\r\n":(bits&12)==8?"KeyNames=Both\r\n":"")+
-               (bits&englishBit?"Language=en\r\n":"");
+               (bits&englishBit?"Language=en\r\n":"")+
+               ((bits&rangeMask)==(1u<<rangeShift)?"WeightRange=Extended\r\n":
+                (bits&rangeMask)==(2u<<rangeShift)?"WeightRange=Full\r\n":"");
     }
     static bool decode(const std::string& s,unsigned& result){
         std::string clean;
@@ -29,7 +31,7 @@ class Appearance {
         if(clean.starts_with("\xEF\xBB\xBF"))clean.erase(0,3);
         if(!clean.ends_with('\n'))clean+='\n';
         for(unsigned mask=0;mask<revision;mask++){
-            if((mask&12)==12)continue;
+            if((mask&12)==12||(mask&rangeMask)==rangeMask)continue;
             auto a=encode(mask);
             a.erase(std::remove(a.begin(),a.end(),'\r'),a.end());
             if(a==clean){result=mask;return true;}
@@ -95,6 +97,11 @@ public:
         intent=(intent.load()+revision)^englishBit;
     }
     int keyNames()const noexcept{return int(intent.load()>>2)&3;}
+    int weightRange()const noexcept{return int((intent.load()&rangeMask)>>rangeShift);}
+    void chooseWeightRange(int mode) noexcept{
+        if(mode<0||mode>2||(mode==weightRange()&&!unsaved()))return;
+        intent=((intent.load()+revision)&~static_cast<unsigned long long>(rangeMask))|(unsigned(mode)<<rangeShift);
+    }
     void cycleNames() noexcept{
         auto old=intent.load();
         intent=((old+revision)&~12ull)|(((old>>2&3)+1)%3<<2);

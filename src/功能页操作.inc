@@ -82,7 +82,7 @@ void makeCondition(bool extra){
         S rows="group "+quote(name)+" - 1 180 180 1\noption "+(lang::english()?"Trigger":"触发")+"\n";
         if(index(Combine)==1)rows+="any\n";
         rows+=rule+selectedKeyLine();
-        parse(text+"\n"+prefix+rows);doc(prefix+rows,true);warnForDraft();
+        parse(text+"\n"+prefix+rows);doc(prefix+rows,true);acceptDraftWeight();
     }
     status(L"规则已加入草稿。预览后满足条件才会生效"_ui);
 }
@@ -104,7 +104,7 @@ void makeTrack(){
         auto& item=keys[m.key];
         if(item.initial!=k->initial)rows+=line(exactSelector(item),item.initial);
     }
-    appendAction(rows);warnForDraft();
+    appendAction(rows);acceptDraftWeight();
 }
 void sampleAnimation(int id){
     if(index(Who)<0||actors.at(index(Who)).actor.kind>WSK_PREVIEW){
@@ -172,7 +172,11 @@ void mapping(bool all){
         appendAction(rows,true);
         status(L"已匹配 "_ui+std::to_wstring(mapped.size())+L" 个面捕键，点预览连接本机面捕桥"_ui);
         return;
-    }else rows=(slider.scale()?"map+ ":"map ")+selector()+" "+inputName()+params;
+    }else{
+        // A wider display preference alone must never opt mappings into extrapolation.
+        bool extended=slider.available&&WeightRange::beyondUnit(slider.displayed);
+        rows=(extended?"map+ ":"map ")+selector()+" "+inputName()+params;
+    }
     appendAction(rows,page==Mocap);
 }
 void rebind(){

@@ -82,7 +82,7 @@ void layout(int next,int scale,bool relabeling=false){
     if(page!=Files){
         title(FilterLabel,L"找键"_ui,left,49,31);place(Filter,left+34,49,l-109);place(NameMode,left+l-69,49,69);
         place(List,left,80,l,height-242);
-        place(Detail,left,height-161,l-85,22);place(ScaleRange,left+l-80,height-162,80,22);place(Live,left,height-138,l);
+        place(Detail,left,height-161,l,22);place(Live,left,height-138,l);
         place(Weight,left,height-111,l-73);place(Precise,left+l-67,height-111,67);
         row(left,height-77,l,{Apply,Initial,Follow});
         static const wchar_t* headers[]={L"",L"捏脸与试调",L"键组与选项",L"条件规则",L"动画轨道",L"信号驱动",L"面捕映射"};
@@ -99,7 +99,7 @@ void layout(int next,int scale,bool relabeling=false){
             title(Hint,L"点箭头展开，单独试调后可恢复跟随。"_ui,x,249,n);
         }else if(page==GroupPage){
             row(x,79,n,{Groups,Options});
-            place(Inputs,x,108,n-162);place(Scale,right-156,108,67);place(GroupRange,right-83,108,83);
+            place(Inputs,x,108,n-74);place(Scale,right-68,108,68);
             row(x,137,n,{Choose,Off,Return});
             title(Text1,L"编辑草稿"_ui,x,170,75);place(Title,x+77,170,n-149);place(New,right-66,170,66);
             place(GroupName,x,201,n/2-3);place(OptionName,x+n/2+3,201,n-n/2-3);

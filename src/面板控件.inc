@@ -123,10 +123,7 @@ void drawPanel(HDC target,RECT invalid){
         line(dc,px(x),px(y-6),px(right),px(y-6),tone.rule);
         type(dc,logical(x,y,49,25),L"主界面"_ui,font,tone.ink);
         type(dc,logical(x+166,y,49,25),L"表情镜"_ui,font,tone.ink);
-        int boundary=embedded?right-232:413;
-        if(boundary-x>=391)
-            type(dc,logical(x+319,y,72,25),L"配色自动保存"_ui,smallFont,tone.muted);
-        line(dc,px(boundary),px(y+5),px(boundary),px(y+20),tone.edge);
+        type(dc,logical(x+320,y,55,25),L"权重范围"_ui,font,tone.ink);
     }
     if(invalid.top<px(104))fill(dc,logical(1,70,(embedded?geometry.width:panelWidth)-2,34),tone.header);
     BitBlt(target,invalid.left,invalid.top,invalid.right-invalid.left,invalid.bottom-invalid.top,
@@ -331,7 +328,7 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
         if(n<0&&id==studio::Config)s=SendMessageW(control,CB_GETCOUNT,0,0)?L"选择预设"_ui:L"暂无预设"_ui;
         if(n<0&&id==studio::Groups)s=L"请先预览或切换预设"_ui;
         if(n<0&&id==studio::Options)s=L"选择选项"_ui;
-        auto t=r;t.left+=px(9);t.right-=px(id==Category?21:27);
+        auto t=r;t.left+=px(id==ScaleRange?6:9);t.right-=px(id==Category||id==ScaleRange?21:27);
         if(GetDlgCtrlID(control)==CharacterBox&&n>=0){
             const auto split=s.rfind(L"   ");
             if(split!=std::wstring::npos){
