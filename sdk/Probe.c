@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
+#include <stddef.h>
 #include "WorldShapeKeys.h"
 
 int wmain(int argc,wchar_t** argv){
@@ -10,8 +11,9 @@ int wmain(int argc,wchar_t** argv){
     if(!dll)return 3;
     WSK_GetAPI query=(WSK_GetAPI)GetProcAddress(dll,WSK_EXPORT_NAME);
     if(!query)return 4;
-    const WSK_API* api=query(WSK_ABI,sizeof(WSK_API));
-    if(!api||api->abi!=WSK_ABI||api->size!=sizeof(*api)||api->targetSize!=sizeof(WSK_Target)||
+    const uint32_t required=offsetof(WSK_API,weightRange);
+    const WSK_API* api=query(WSK_ABI,required);
+    if(!api||api->abi!=WSK_ABI||api->size<required||api->targetSize!=sizeof(WSK_Target)||
        api->actorSize!=sizeof(WSK_Actor)||api->entrySize!=sizeof(WSK_Entry)||api->keySize!=sizeof(WSK_Key)||
        api->editSize!=sizeof(WSK_Edit)||api->resultSize!=sizeof(WSK_Result)||api->signalSize!=sizeof(WSK_Signal)||
        api->claimSize!=sizeof(WSK_Claim))return 5;
@@ -21,6 +23,12 @@ int wmain(int argc,wchar_t** argv){
     printf("features=%u WSK_EXTENDED_VALUE=%s\n",api->features,
            (api->features&WSK_EXTENDED_VALUE)?"yes":"no");
     if(api->actors(NULL,0)!=WSK_UNAVAILABLE)return 6;
+    if(api->features&WSK_WEIGHT_RANGE){
+        if(api->size<offsetof(WSK_API,weightRange)+sizeof(api->weightRange)||!api->weightRange||
+           api->weightRange(-1)!=WSK_UNAVAILABLE||api->weightRange(2)!=WSK_UNAVAILABLE||
+           api->weightRange(-2)!=WSK_INVALID||api->weightRange(3)!=WSK_INVALID)return 7;
+        puts("PASS WSK_WEIGHT_RANGE unready and invalid modes");
+    }
     puts("PASS ABI in standalone host");
     return 0;
 }

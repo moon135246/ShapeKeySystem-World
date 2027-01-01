@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "WorldShapeKeys.h"
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -15,8 +16,9 @@ static const WSK_API* FindShapeKeys(){
     HMODULE h=GetModuleHandleW(L"WorldShapeKeys.dll");
     if(!h)return nullptr;
     auto query=reinterpret_cast<WSK_GetAPI>(GetProcAddress(h,WSK_EXPORT_NAME));
-    auto api=query?query(WSK_ABI,sizeof(WSK_API)):nullptr;
-    return api&&api->abi==WSK_ABI&&api->size>=sizeof(WSK_API)&&api->keySize==sizeof(WSK_Key)&&
+    constexpr uint32_t required=offsetof(WSK_API,weightRange); // through signals
+    auto api=query?query(WSK_ABI,required):nullptr;
+    return api&&api->abi==WSK_ABI&&api->size>=required&&api->keySize==sizeof(WSK_Key)&&
         api->actorSize==sizeof(WSK_Actor)&&api->entrySize==sizeof(WSK_Entry)&&api->editSize==sizeof(WSK_Edit)&&
         api->targetSize==sizeof(WSK_Target)&&api->resultSize==sizeof(WSK_Result)?api:nullptr;
 }
@@ -52,8 +54,8 @@ int wmain(int argc,wchar_t** argv){
         if(argc<2)return 2;
         auto lib=LoadLibraryW(argv[1]);REQUIRE(lib);
         auto query=(WSK_GetAPI)GetProcAddress(lib,WSK_EXPORT_NAME);REQUIRE(query);
-        REQUIRE(!query(0,sizeof(WSK_API))&&!query(WSK_ABI,sizeof(WSK_API)+1));
         auto api=FindShapeKeys();REQUIRE(api&&(api->features&127u)==127u);
+        REQUIRE(!query(0,sizeof(WSK_API))&&!query(WSK_ABI,api->size+1));
         REQUIRE(api->actors(nullptr,0)==WSK_UNAVAILABLE&&!api->revision());
         auto step=(Advance)GetProcAddress(lib,"FixtureStep");
         if(!step){puts("PASS production DLL: absent, late load, ABI, waiting for game (no test export)");return 0;}

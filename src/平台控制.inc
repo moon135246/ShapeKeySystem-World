@@ -125,6 +125,7 @@ void panelLoop(){
     if(!setupPanel(art))return;
     auto timer=SetTimer(nullptr,0,125,nullptr);
     if(!timer){cleanupPanel();return;}
+    skin::appearance.enableRangeApi(true);
     PanelWorker worker;worker.tick(GetTickCount64());
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){
@@ -136,6 +137,7 @@ void panelLoop(){
         }
         TranslateMessage(&msg);DispatchMessageW(&msg);
     }
+    skin::appearance.enableRangeApi(false);
     KillTimer(nullptr,timer);
     worker.close();cleanupPanel();
 }

@@ -618,6 +618,13 @@ constexpr bool additionalControl(int id);
 void moveCanvas(int,int);
 #include "范围提醒.inc"
 #include "功能导航.inc"
+void syncWeightRange(){
+    const auto mode=skin::appearance.weightRange();
+    if(auto box=h(ScaleRange);box&&sel(ScaleRange)!=mode&&!SendMessageW(box,CB_GETDROPPEDSTATE,0,0))
+        select(ScaleRange,mode);
+    if(weightSlider.preferred!=mode&&key())weightSlider.show(h(Slider));
+    if(tools)tools->refreshScales();
+}
 void hide(){if(embedded)return;dismissRangeAlert();if(activeTab!=TabFace)showTab(TabFace);bool focus=inGame();ShowWindow(wnd,SW_HIDE);if(diagnostic){diagnostic=false;advancedLayout(true);}if(focus&&IsWindow(game))SetForegroundWindow(game);}
 void toggle(){
     if(IsWindowVisible(wnd)){hide();return;}
@@ -677,7 +684,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_CLOSE:if(!embedded)hide();return 0;
     case WM_DESTROY:releaseCanvas(w);break;
     case WM_TIMER:{
-        if(ready)updateLanguage();
+        if(ready){updateLanguage();syncWeightRange();}
         if(embedded&&ready)refreshHubVisibility();
         if(ready&&(embedded?shownInHub:IsWindowVisible(wnd))){
             caption(MirrorButton,mirror::showing()?L"关闭表情镜"_ui:L"打开表情镜"_ui);
@@ -691,8 +698,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_APP+8:cancelDrag=false;return 0;
     case linked::rangeNotice:if(ready)showRangeAlert();return 0;
     case WM_HSCROLL:
-        if(ready&&reinterpret_cast<HWND>(lp)==h(Slider))
-            changeWeight(weightSlider.read(h(Slider)),linked::committed(h(Slider),LOWORD(wp)));
+        if(ready&&reinterpret_cast<HWND>(lp)==h(Slider)){
+            bool commit=linked::committed(h(Slider),LOWORD(wp));
+            changeWeight(weightSlider.read(h(Slider),commit),commit);
+        }
         if(ready&&lp&&reinterpret_cast<HWND>(lp)==h(BlinkScale))
             adjustGain(int(SendMessageW(h(BlinkScale),TBM_GETPOS,0,0)));
         return 0;

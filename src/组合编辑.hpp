@@ -20,7 +20,12 @@ struct WeightSlider {
     bool available{},tiered{};
     WeightRange original{};
     float displayed{};
-    int required{};
+    int required{},preferred{};
+    bool tracking{};
+    void revealValue(){
+        required=0;
+        if(tiered&&WeightRange::beyondUnit(displayed))required=WeightRange{-1,2}.outside(displayed)?2:1;
+    }
     void select(WeightRange bounds,bool relative,float value,bool reveal=true){
         original=bounds;
         available=relative&&bounds.unit();
@@ -28,12 +33,11 @@ struct WeightSlider {
         // permission to write outside the author's endpoints.
         tiered=relative&&bounds.low<=0&&bounds.high>=1&&bounds.low>=-10&&bounds.high<=10;
         displayed=value;
-        if(reveal){
-            required=0;
-            if(tiered&&WeightRange::beyondUnit(value))required=WeightRange{-1,2}.outside(value)?2:1;
-        }
+        if(reveal){tracking=false;revealValue();}
     }
-    int scale()const{return tiered?std::max(required,skin::appearance.weightRange()):0;}
+    // Painting, ticks and inverse mapping must all use the scale last shown
+    // on this trackbar, even if an SDK write has already changed the default.
+    int scale()const{return tiered?std::max(required,preferred):0;}
     WeightRange range()const{
         if(!tiered)return original;
         auto view=WeightRange{0,1}.expanded(scale());
@@ -44,7 +48,8 @@ struct WeightSlider {
         auto [lo,hi]=range();
         return tiered?int(std::lround((hi-lo)*1000)):1000;
     }
-    float read(HWND bar)const{
+    float read(HWND bar,bool commit){
+        tracking=!commit;
         int pos=int(SendMessageW(bar,TBM_GETPOS,0,0));
         auto [lo,hi]=range();
         int n=ticks();
@@ -54,8 +59,10 @@ struct WeightSlider {
             return float(pos+int(lo*1000))/1000;
         return std::lerp(lo,hi,float(pos)/n);
     }
-    void show(HWND bar)const{
-        if(GetCapture()==bar)return;
+    void show(HWND bar){
+        if(tracking||GetCapture()==bar)return;
+        int mode=skin::appearance.weightRange();
+        if(mode!=preferred){preferred=mode;revealValue();}
         auto [lo,hi]=range();
         int n=ticks(),pos=hi>lo?int(std::lround(n*std::clamp((displayed-lo)/(hi-lo),0.f,1.f))):0;
         if(SendMessageW(bar,TBM_GETRANGEMAX,0,0)!=n)SendMessageW(bar,TBM_SETRANGEMAX,TRUE,n);
@@ -275,8 +282,9 @@ struct View:std::enable_shared_from_this<View> {
     }
     void refreshScales(){
         // Do not reselect the key or overwrite unfinished numeric edits.
-        if(selected())slider.show(h(Weight));
-        groupSlider.show(h(Inputs));
+        auto mode=skin::appearance.weightRange();
+        if(slider.preferred!=mode&&selected())slider.show(h(Weight));
+        if(groupSlider.preferred!=mode)groupSlider.show(h(Inputs));
     }
     void warnIfExtended(float v){
         if(WeightRange::beyondUnit(v))SendMessageW(GetParent(w),linked::rangeNotice,0,0);
@@ -681,13 +689,14 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
             if(v->tooltip.notify(b,v->h(List),[&](size_t i){return i<v->visible.size()?v->titles[v->visible[i]].hint():L"";}))return 0;
             break;
         case WM_TIMER:v->timer();return 0;
-        case WM_HSCROLL:
+        case WM_HSCROLL:{
+            bool commit=linked::committed(HWND(b),LOWORD(a));
             if((HWND)b==v->h(Weight)){
-                if(v->selected())v->applyKeys(v->slider.read(v->h(Weight)),false,false,linked::committed(HWND(b),LOWORD(a)));
+                if(v->selected())v->applyKeys(v->slider.read(HWND(b),commit),false,false,commit);
             }else if((HWND)b==v->h(Inputs)){
-                v->set(Scale,wide(number(v->groupSlider.read(HWND(b)))));
-                v->chooseGroup(Choose,linked::committed(HWND(b),LOWORD(a)));
-            }return 0;
+                v->set(Scale,wide(number(v->groupSlider.read(HWND(b),commit))));
+                v->chooseGroup(Choose,commit);
+            }return 0;}
         case WM_CLOSE:return 0;
         case WM_DESTROY:v->suspend();SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);return 0;
         }

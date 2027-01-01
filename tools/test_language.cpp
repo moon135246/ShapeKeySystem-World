@@ -63,7 +63,8 @@ void run(std::wstring_view first){
     auto home=output/L"fixture";
     fs::create_directories(home);
     state.file=home/L"profiles.txt";state.health.clear();state.live.mode="auto";
-    std::ofstream(home/L"ui.ini",std::ios::binary)<<"[Appearance]\r\nPanel=Light\r\nMirror=Dark\r\n";
+    constexpr auto initialUi="[Appearance]\r\nPanel=Light\r\nMirror=Dark\r\n";
+    std::ofstream(home/L"ui.ini",std::ios::binary)<<initialUi;
     auto model=std::make_shared<Model>();
     auto& mesh=model->meshes.emplace_back();
     mesh.materialName="Face_Base";mesh.relative=true;
@@ -106,15 +107,23 @@ void run(std::wstring_view first){
     game=CreateWindowExW(WS_EX_NOACTIVATE,L"STATIC",L"",WS_POPUP,0,0,940,730,nullptr,nullptr,nullptr,nullptr);
     skin::Portrait art;
     check(game&&setupPanel(art),"init");
+    skin::appearance.enableRangeApi(true);
+    auto range=combo::table(WSK_ABI,sizeof(WSK_API))->weightRange;
+    auto externalRange=[&](int mode){
+        int result=WSK_ERROR;
+        std::thread client([&]{result=range(mode);});client.join();
+        check(result==mode&&range(-1)==mode,"worker range update");
+        SendMessageW(wnd,WM_TIMER,1,0);
+    };
     popupDpi=144;
     registration.poll(0,nullptr,createHubPage,data);
     check(registration.allowShortcut()&&openCanvas(nullptr),"standalone");
     check(visible(Language)&&label(h(Language))==L"English","switch target");
-    auto chooseRange=[](int mode){
+    auto chooseRange=[&](int mode){
         check(visible(ScaleRange)&&IsWindowEnabled(h(ScaleRange)),"missing advanced range");
         select(ScaleRange,mode);
         SendMessageW(wnd,WM_COMMAND,MAKEWPARAM(ScaleRange,CBN_SELCHANGE),LPARAM(h(ScaleRange)));
-        check(skin::appearance.weightRange()==mode,"range selection");
+        check(skin::appearance.weightRange()==mode&&range(-1)==mode,"range selection");
     };
     auto ticks=[](HWND bar){return SendMessageW(bar,TBM_GETRANGEMAX,0,0);};
     auto checkRangeText=[]{
@@ -140,6 +149,18 @@ void run(std::wstring_view first){
     check(visible(ScaleRange)&&sel(ScaleRange)==0&&SendMessageW(h(ScaleRange),CB_GETCOUNT,0,0)==3,"advanced ranges");
     if(first.empty()){
         checkRangeText();snapshot(L"advanced-zh.png");
+        auto revision=state.revision;
+        externalRange(2);
+        check(sel(ScaleRange)==2&&ticks(h(Slider))==20000&&revision==state.revision&&!rangeAlertShown,
+              "background range missed expression panel");
+        snapshot(L"range-api-zh.png");
+        std::ofstream(home/L"ui.ini",std::ios::binary)<<"external edit";
+        skin::appearance.process();refreshStatus();
+        check(label(h(SaveState))==L"界面设置未保存"&&range(-1)==2,"SDK save warning");
+        std::ofstream(home/L"ui.ini",std::ios::binary)<<initialUi;
+        externalRange(2);skin::appearance.process();refreshStatus();
+        check(label(h(SaveState))!=L"界面设置未保存"&&!skin::appearance.unsaved(),"SDK save retry");
+        std::cout<<"PASS SDK save failure badge and explicit retry\n";
         chooseRange(1);snapshot(L"advanced-extended-zh.png");
         chooseRange(2);snapshot(L"advanced-full-zh.png");
         clickButton(PanelDark);snapshot(L"advanced-dark-zh.png");clickButton(PanelLight);
@@ -213,6 +234,11 @@ void run(std::wstring_view first){
     moveSlider(500,-.5f);check(label(h(Value))==L"-0.500","negative reading");
     snapshot(L"extended-negative.png");
     auto endDrag=[&]{SendMessageW(wnd,WM_HSCROLL,TB_ENDTRACK,LPARAM(h(Slider)));};
+    externalRange(2);
+    check(sel(ScaleRange)==2&&ticks(h(Slider))==3000,"expression drag changed scale");
+    moveSlider(1250,.25f);endDrag();
+    check(ticks(h(Slider))==20000&&edited()->manual.at(rangeKey)==.25f,"expression drag commit");
+    externalRange(1);
     moveSlider(1000,0);endDrag();moveSlider(2000,1);endDrag();moveSlider(2500,1.5f);
     check(!rangeAlertShown&&!h(RangeAlert),"drag preview or endpoint consumed notice");
     check(label(h(Value))==L"1.500","positive reading");
@@ -228,6 +254,7 @@ void run(std::wstring_view first){
     linked::WeightSlider bound;
     for(int pref:{0,1,2}){
         chooseRange(pref);
+        bound.preferred=pref;
         for(float v:{-3.25f,-1.f,-.75f,0.f,.5f,1.f,1.75f,2.f,3.25f}){
             bound.select({0,1},true,v);
             int needed=v<-1||v>2?2:v<0||v>1?1:0;
@@ -254,7 +281,7 @@ void run(std::wstring_view first){
     check(weightSlider.scale()==0&&ticks(h(Slider))==1000,"local range leaked");
     SendMessageW(h(Keys),LB_SETCURSEL,selectedRow,0);showKey(true);
     check(weightSlider.scale()==1&&edited()->manual.at(rangeKey)==1.5f,"lost precise range");
-    enter(L"-3.25");check(weightSlider.scale()==2&&ticks(h(Slider))==20000,"full auto range");
+    enter(L"-3.25");check(weightSlider.scale()==2&&ticks(h(Slider))==20000&&range(-1)==0,"full auto range");
     enter(L"-0.5");check(weightSlider.scale()==1,"shrink to extended");
     snapshot(L"precise-negative-zh.png");
     enter(L"0.4");check(weightSlider.scale()==0,"precise range did not reset");
@@ -292,6 +319,15 @@ void run(std::wstring_view first){
         if(i==TabSculpt){
             auto& t=*tools;
             check(t.selected()&&t.slider.available,"test actor selection");
+            t.set(studio::Precise,L"-");externalRange(1);
+            check(t.value(studio::Precise)==L"-"&&ticks(t.h(studio::Weight))==3000,"unfinished precise edit");
+            t.msg(studio::Weight,TBM_SETPOS,TRUE,1250);
+            SendMessageW(t.w,WM_HSCROLL,TB_THUMBTRACK,LPARAM(t.h(studio::Weight)));
+            externalRange(2);
+            check(ticks(t.h(studio::Weight))==3000&&ticks(t.h(studio::Inputs))==20000,"sculpt drag changed scale");
+            SendMessageW(t.w,WM_HSCROLL,TB_ENDTRACK,LPARAM(t.h(studio::Weight)));
+            check(ticks(t.h(studio::Weight))==20000&&t.numeric(studio::Precise)==.25f,"sculpt drag commit");
+            externalRange(0);
             t.set(studio::Precise,L"-0.5");t.command(studio::Apply,BN_CLICKED);
             auto captured=t.captureTrials();
             check(t.slider.scale()==1&&captured.starts_with("key+ ")&&captured.ends_with(" -0.5\n"),"extended trial capture");
@@ -318,6 +354,11 @@ void run(std::wstring_view first){
             check(t.slider.scale()==1&&ticks(t.h(studio::Weight))==3000,"draft precise slider");
             snapshot(L"group-extended.png");
             auto draft=t.draft();
+            externalRange(2);
+            check(ticks(t.h(studio::Weight))==20000&&ticks(t.h(studio::Inputs))==20000&&
+                  t.numeric(studio::Scale)==-.5f&&t.draft()==draft,"external range modified draft");
+            externalRange(0);
+            check(ticks(t.h(studio::Inputs))==3000&&range(-1)==0,"group expansion leaked to SDK");
             clickButton(TabFace);chooseRange(2);clickButton(TabGroups);
             check(t.groupSlider.scale()==2&&ticks(t.h(studio::Inputs))==20000&&
                   ticks(t.h(studio::Weight))==20000&&t.numeric(studio::Scale)==-.5f&&t.draft()==draft,
@@ -326,10 +367,14 @@ void run(std::wstring_view first){
             check(t.groupSlider.scale()==1&&ticks(t.h(studio::Inputs))==3000,"group auto range on return");
             t.msg(studio::Inputs,TBM_SETPOS,TRUE,1500);
             SendMessageW(t.w,WM_HSCROLL,TB_THUMBTRACK,LPARAM(t.h(studio::Inputs)));
-            check(t.groupSlider.scale()==1,"changed coordinates during drag");
+            externalRange(2);
+            check(t.groupSlider.scale()==1&&ticks(t.h(studio::Inputs))==3000,"changed coordinates during drag");
             SendMessageW(t.w,WM_HSCROLL,TB_ENDTRACK,LPARAM(t.h(studio::Inputs)));
+            check(t.groupSlider.scale()==2&&t.numeric(studio::Scale)==.5f&&t.draft()==draft,"group drag commit");
+            externalRange(0);
             check(t.groupSlider.scale()==0&&t.numeric(studio::Scale)==.5f&&
                   t.msg(studio::Inputs,TBM_GETPOS)==500,"draft slider did not settle");
+            std::cout<<"PASS SDK range sync, expression, sculpt and group drags, temporary scales and draft isolation\n";
         }
         if(i==TabDrive){
             clickButton(TabFace);chooseRange(2);clickButton(TabDrive);
@@ -399,6 +444,9 @@ void run(std::wstring_view first){
     check(registers==1&&binds==2&&lang::bound&&!visible(Language)&&!lang::english(),"Hub takeover");
     snapshot(L"hub-zh.png");
     clickButton(Advanced);check(visible(ScaleRange)&&sel(ScaleRange)==1,"Hub missing preference");
+    externalRange(2);
+    check(sel(ScaleRange)==2&&ticks(h(Slider))==20000&&!lang::english(),"Hub range sync");
+    externalRange(1);
     snapshot(L"hub-advanced-zh.png");
     chooseRange(2);snapshot(L"hub-full-zh.png");clickButton(Advanced);
     clickButton(Language);check(!lang::english()&&skin::appearance.localEnglish(),"managed guard");

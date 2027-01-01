@@ -7,16 +7,34 @@
 #include <string>
 
 namespace sks::skin {
-// Independent of the expression profile. UI callbacks only publish preferences
-// atomically. The panel worker reads/writes this file, also across page remounts.
+// UI and SDK callers publish preferences atomically. Only the panel worker
+// reads/writes the file, also across page remounts.
 class Appearance {
     std::filesystem::path file;
     std::string original;
     bool writable=false,existed=false;
     static constexpr unsigned panelBit=1,mirrorBit=2,englishBit=16,defaults=mirrorBit;
-    static constexpr unsigned rangeShift=5,rangeMask=3u<<rangeShift,revision=1u<<(rangeShift+2);
-    std::atomic<unsigned long long> intent{defaults},failed{0};
-    unsigned long long processed=defaults;
+    using State=unsigned long long;
+    static constexpr unsigned rangeShift=5,rangeMask=3u<<rangeShift;
+    static constexpr State readyBit=1ull<<(rangeShift+2),revision=readyBit<<1;
+    std::atomic<State> intent{defaults},failed{0};
+    State processed=defaults;
+    // Retry against the latest snapshot so an unrelated change cannot undo
+    // another writer's selection. Closing admission also races on this word.
+    template<class Edit> State update(Edit edit,bool requireReady=false) noexcept {
+        auto old=intent.load();
+        for(;;){
+            if(requireReady&&!(old&readyBit))return old;
+            auto next=edit(old);
+            // A deliberate repeat after a failed save requests another try.
+            if(next==old){
+                auto failure=failed.load();
+                if(!failure||failure!=(old&~readyBit))return old;
+            }
+            next+=revision;
+            if(intent.compare_exchange_weak(old,next))return next;
+        }
+    }
     static std::string encode(unsigned bits){
         return std::string("[Appearance]\r\nPanel=")+(bits&panelBit?"Dark":"Light")+
                "\r\nMirror="+(bits&mirrorBit?"Dark":"Light")+"\r\n"+
@@ -30,7 +48,7 @@ class Appearance {
         for(char c:s)if(c!='\r')clean+=c;
         if(clean.starts_with("\xEF\xBB\xBF"))clean.erase(0,3);
         if(!clean.ends_with('\n'))clean+='\n';
-        for(unsigned mask=0;mask<revision;mask++){
+        for(unsigned mask=0;mask<readyBit;mask++){
             if((mask&12)==12||(mask&rangeMask)==rangeMask)continue;
             auto a=encode(mask);
             a.erase(std::remove(a.begin(),a.end(),'\r'),a.end());
@@ -82,35 +100,39 @@ public:
     }
     bool panelLight() const noexcept{return !(intent.load()&panelBit);}
     bool mirrorLight() const noexcept{return !(intent.load()&mirrorBit);}
-    bool unsaved() const noexcept {auto v=failed.load();return v&&v==intent.load();}
+    bool unsaved() const noexcept {auto v=failed.load();return v&&v==(intent.load()&~readyBit);}
     bool choose(bool mirror,bool light) noexcept {
         unsigned bit=mirror?mirrorBit:panelBit;
-        auto old=intent.load();
-        if(bool(old&bit)==!light&&!unsaved())return false;
-        // Only one UI thread produces changes. A fresh revision also permits a
-        // retry on the same selection after a failed write.
-        intent=((old+revision)&~static_cast<unsigned long long>(bit))|(light?0u:bit);
+        if(bool(intent.load()&bit)==!light&&!unsaved())return false;
+        update([=](State old){return (old&~State(bit))|(light?0u:bit);});
         return true;
     }
     bool localEnglish()const noexcept{return (intent.load()&englishBit)!=0;}
     void switchLanguage() noexcept{
-        intent=(intent.load()+revision)^englishBit;
+        update([](State old){return old^englishBit;});
     }
     int keyNames()const noexcept{return int(intent.load()>>2)&3;}
     int weightRange()const noexcept{return int((intent.load()&rangeMask)>>rangeShift);}
-    void chooseWeightRange(int mode) noexcept{
-        if(mode<0||mode>2||(mode==weightRange()&&!unsaved()))return;
-        intent=((intent.load()+revision)&~static_cast<unsigned long long>(rangeMask))|(unsigned(mode)<<rangeShift);
+    void enableRangeApi(bool enable) noexcept{
+        if(enable)intent.fetch_or(readyBit);
+        else intent.fetch_and(~readyBit);
+    }
+    int chooseWeightRange(int mode,bool requireReady=false) noexcept{
+        if(mode < -1||mode>2)return -1;
+        auto state=mode==-1?intent.load():update([=](State old){
+            return (old&~State(rangeMask))|(unsigned(mode)<<rangeShift);
+        },requireReady);
+        if(requireReady&&!(state&readyBit))return -1;
+        return int((state&rangeMask)>>rangeShift);
     }
     void cycleNames() noexcept{
-        auto old=intent.load();
-        intent=((old+revision)&~12ull)|(((old>>2&3)+1)%3<<2);
+        update([](State old){return (old&~12ull)|(((old>>2&3)+1)%3<<2);});
     }
     void process() noexcept {
-        auto v=intent.load();
+        auto v=intent.load()&~readyBit;
         if(v==processed)return;
         bool ok=false;
-        try{ok=write(unsigned(v&(revision-1)));}catch(...){}
+        try{ok=write(unsigned(v&(readyBit-1)));}catch(...){}
         failed=ok?0:v;processed=v;
     }
 };

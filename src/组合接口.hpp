@@ -1,5 +1,7 @@
 #pragma once
 #include "分人组合.hpp"
+#include "界面偏好.hpp"
+#include <cstddef>
 
 namespace sks::combo {
 struct Registry {
@@ -234,14 +236,22 @@ inline int readSignals(WSK_Target t,WSK_Signal* items,U cap)noexcept{
         return SignalCount;
     });
 }
+inline int weightRange(int mode)noexcept{
+    if(mode < -1||mode>2)return WSK_INVALID;
+    int current=skin::appearance.chooseWeightRange(mode,true);
+    return current<0?WSK_UNAVAILABLE:current;
+}
 inline const WSK_API* table(U abi,U size)noexcept{
     static const WSK_API api{WSK_ABI,sizeof(WSK_API),
         WSK_RAW|WSK_TIME|WSK_SELECTION|WSK_LEASES|WSK_PER_ACTOR|WSK_SIGNALS|WSK_INSPECT|WSK_NPC_EQUIPMENT|WSK_INDEPENDENT_FACE|
-        WSK_EXTENDED_VALUE,0,
+        WSK_EXTENDED_VALUE|WSK_WEIGHT_RANGE,0,
         sizeof(WSK_Actor),sizeof(WSK_Key),sizeof(WSK_Entry),sizeof(WSK_Edit),sizeof(WSK_Result),sizeof(WSK_Target),
         apiRevision,enumerate,list<WSK_Key>,list<WSK_Entry>,getKey,submit,
         [](const char* o,WSK_Target t,U ttl){return keep(o,t,ttl,false);},
-        [](const char* o,WSK_Target t){return keep(o,t,0,true);},rescan,sizeof(WSK_Claim),sizeof(WSK_Signal),claims,readSignals};
-    return abi==WSK_ABI&&size<=sizeof(api)?&api:nullptr;
+        [](const char* o,WSK_Target t){return keep(o,t,0,true);},rescan,sizeof(WSK_Claim),sizeof(WSK_Signal),claims,readSignals,
+        weightRange};
+    // Preserve every legacy prefix. The optional pointer must fit in full.
+    constexpr auto prefix=offsetof(WSK_API,weightRange);
+    return abi==WSK_ABI&&(size<=prefix||size==sizeof(api))?&api:nullptr;
 }
 }

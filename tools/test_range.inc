@@ -1,3 +1,81 @@
+void preferredRangeTest(const fs::path& out){
+    static_assert(WSK_WEIGHT_RANGE==1024&&offsetof(WSK_API,signals)==128&&
+                  offsetof(WSK_API,weightRange)==136&&sizeof(WSK_API)==144);
+    auto api=combo::table(WSK_ABI,136);
+    check(api&&api->signals&&api->size==144&&(api->features&WSK_WEIGHT_RANGE)&&api->weightRange&&
+          combo::table(WSK_ABI,144)==api&&!combo::table(WSK_ABI,137)&&!combo::table(WSK_ABI,143)&&
+          !combo::table(WSK_ABI,145)&&!combo::table(0,136),"range API prefix");
+    auto range=api->weightRange;
+    check(range(-1)==WSK_UNAVAILABLE&&range(0)==WSK_UNAVAILABLE&&range(-2)==WSK_INVALID,"early range call");
+    auto home=out/L"range-preferences",file=home/L"ui.ini";
+    fs::create_directories(home);
+    auto original=std::string("[Appearance]\nPanel=Light\nMirror=Dark\nWeightRange=Extended\n");
+    std::ofstream(file,std::ios::binary)<<original;
+    auto contents=[&]{std::ifstream in(file,std::ios::binary);return std::string(std::istreambuf_iterator<char>(in),{});};
+    auto& ui=skin::appearance;
+    ui.load(home);
+    check(range(2)==WSK_UNAVAILABLE,"range write without worker");
+    ui.enableRangeApi(true);
+    check(range(-1)==1&&range(3)==WSK_INVALID&&range(INT_MIN)==WSK_INVALID&&range(INT_MAX)==WSK_INVALID&&
+          range(-1)==1,"range startup or invalid mode");
+    ui.process();check(contents()==original,"read-only poll saved preferences");
+    for(int mode:{2,0,1}){
+        check(range(mode)==mode&&ui.weightRange()==mode,"SDK to panel");
+        ui.chooseWeightRange((mode+1)%3);
+        check(range(-1)==(mode+1)%3,"panel to SDK");
+    }
+    check(contents()==original,"caller performed disk I/O");
+    // Start each pair together and inspect the result before the next pair.
+    std::barrier gate(2);
+    constexpr int rounds=12001;
+    bool clientOk=true,panelOk=true;
+    std::thread client([&]{
+        for(int i=1;i<=rounds;++i){
+            gate.arrive_and_wait();
+            if(range(i%3)!=i%3)clientOk=false;
+            gate.arrive_and_wait();
+        }
+    });
+    for(int i=1;i<=rounds;++i){
+        gate.arrive_and_wait();
+        ui.choose(false,i%2==0);ui.choose(true,i%2!=0);ui.switchLanguage();ui.cycleNames();
+        if(i%3000==0)ui.process();
+        gate.arrive_and_wait();
+        if(range(-1)!=i%3||ui.panelLight()!=(i%2==0)||ui.mirrorLight()!=(i%2!=0)||
+           ui.localEnglish()!=(i%2!=0)||ui.keyNames()!=i%3)panelOk=false;
+    }
+    client.join();
+    check(clientOk&&panelOk,"concurrent preference overwrite");
+    ui.process();
+    skin::Appearance saved;saved.load(home);
+    check(!ui.unsaved()&&saved.weightRange()==1&&!saved.panelLight()&&saved.mirrorLight()&&
+          saved.localEnglish()&&saved.keyNames()==1,"concurrent save round trip");
+    auto previous=contents();
+    std::ofstream(file,std::ios::binary)<<"external edit";
+    check(range(2)==2,"in-memory choice");
+    ui.process();
+    check(ui.unsaved()&&range(-1)==2&&contents()=="external edit","foreign file protection");
+    std::ofstream(file,std::ios::binary)<<previous;
+    ui.process();check(ui.unsaved()&&contents()==previous,"poll retried failed save");
+    check(range(2)==2,"explicit retry");
+    ui.enableRangeApi(false);
+    check(range(-1)==WSK_UNAVAILABLE&&range(0)==WSK_UNAVAILABLE,"worker shutdown");
+    ui.process();saved.load(home);
+    check(!ui.unsaved()&&saved.weightRange()==2,"last accepted update not flushed");
+    std::ofstream(file,std::ios::binary)<<"[Appearance]\nPanel=Light\nMirror=Light\n";
+    auto light=contents();ui.load(home);ui.enableRangeApi(true);
+    check(range(0)==0,"default scale repeat");
+    ui.process();check(contents()==light,"unchanged all-light preferences rewritten");
+    ui.enableRangeApi(false);
+    std::ofstream(file,std::ios::binary)<<"malformed";
+    ui.load(home);ui.enableRangeApi(true);
+    check(range(-1)==0&&range(2)==2,"malformed preferences session");
+    ui.enableRangeApi(false);ui.process();
+    check(ui.unsaved()&&contents()=="malformed","overwrote malformed preferences");
+    ui.load(home/L"empty"); // Restore defaults for the independent Chinese picker test.
+    std::cout<<"PASS ABI 1 preferred range, old prefix, deferred save, 12001 races, external edit, retry and shutdown\n";
+}
+
 // Use the ABI table, including the public submit path (no panel privileges).
 void extendedLeaseTest(){
     static_assert(WSK_ABI==0x00010000u&&WSK_EXTENDED_VALUE==512&&WSK_VALUE_EXT==5);
@@ -77,6 +155,7 @@ void extendedLeaseTest(){
 // Relative rests and explicit edits may extrapolate. Regular signal and
 // legacy preset endpoints keep their old limits.
 void rangeTest(const fs::path& out){
+    preferredRangeTest(out);
     extendedLeaseTest();
     InputPose input;input.mode="manual";
     for(int version:{0,1,2}){
