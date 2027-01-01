@@ -8,6 +8,8 @@ Give your modded character the same blinks, mouth movements, and gaze as your hu
 
 [Install and open](#1-install-and-open-the-plugin) · [Try a blink](#2-try-a-blink) · [FAQ](#4-frequently-asked-questions) · [Mod authors](#for-mod-authors) · [Release history](#release-history)
 
+**In development · Character profiles** Source builds can save separate TXT files, share strengths or current mesh settings, and automatically back up and migrate legacy profiles. The published 1.2.4 download still uses the legacy format. [Panel controls and rollback](发布/User-Guide.en.md#save-and-share-a-character-profile) · [Offline validation](docs/VALIDATION.md)
+
 **New in 1.2.4 · Share your preferred slider scale with AVM** Choose a scale in **Expression → Advanced → Range** or **Shape keys → More → Preferred scale** in a compatible version of Armor Variant Manager (AVM). When AVM shows **Synced with SKS**, either panel updates the other. The current weight stays the same. [How to use it](发布/User-Guide.en.md#share-a-scale-with-avm)
 
 **Extended shape key range** Sliders default to 0–1. When a MOD3 initial value or typed weight falls outside the selected range, only that slider widens temporarily. Custom limits set by the author still apply. Choose **Expression → Advanced → Range** to keep −1 to 2 or −10 to 10 across sliders. Group strength, rules and animations also accept negative values and values above 1. The first manual edit outside 0–1 shows a notice once per game session. If a wider eye still has a gap at full closure, automatic blinks can extend up to 1.5. Other automatic expressions keep their existing limits. Existing models work without re-export. [Preview and save](发布/User-Guide.en.md#extended-shape-key-range)
@@ -104,7 +106,7 @@ The mirror renders each visible mesh separately. **Mixed** means that some meshe
 
 **How do I upgrade or uninstall?**
 
-Close the game and back up your profiles. Replace the DLL and the bundled documents. The package leaves `profiles.txt`, `control.txt`, and `ui.ini` alone. Profiles from 1.0.x load directly. If you save non-default regional strengths and later return to 1.0.9, restore your backup or reset those strengths and save before downgrading. See [expression strength](发布/User-Guide.en.md#adjust-expression-strength) and [linked keys and downgrades](发布/User-Guide.en.md#link-keys-with-the-same-name).
+Close the game, back up settings, profiles and presets, then replace the DLL and bundled documents. Packages omit personal settings. For development builds, keep `profiles/` together with its original file and backup. See [migration and rollback](发布/User-Guide.en.md#automatic-migration-and-rollback) and [linked keys](发布/User-Guide.en.md#link-keys-with-the-same-name).
 
 To disable the plugin, move `nativePC/plugins/WorldShapeKeys.dll` out of the game folder. You can keep the settings directory as a separate backup. See the [user guide](发布/User-Guide.en.md) for configuration, mirror controls, and troubleshooting.
 

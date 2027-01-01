@@ -3,6 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "OUT=%ROOT%\build\tests"
+if not "%~1"=="" set "OUT=%~f1"
 if not exist "%OUT%" mkdir "%OUT%" || exit /b 1
 set "TEMP=%OUT%"
 set "TMP=%OUT%"

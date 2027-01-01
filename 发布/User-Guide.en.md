@@ -64,7 +64,7 @@ Reduce **Mouth** for smaller jaw and vowel movements. Reduce **Lip corners** for
 
 These controls scale the automatic expression signals. Custom rules that read those signals receive the adjusted values. Independent manual weights, absolute values supplied by other plugins, and facial tracking inputs keep their original values. Setting a strength to 0% preserves the author's base weights.
 
-**Returning to 1.0.9** The current plugin reads older profiles directly. It writes version 5 of `profiles.txt` only when you save a non-default value for one of the newer regions. Before downgrading, reset the new controls in every profile you changed and save each one, or restore your earlier `profiles.txt` backup.
+**Returning to 1.0.9** Restore a compatible backup. This older build cannot read split profiles or version 5 files. See [automatic migration and rollback](#automatic-migration-and-rollback).
 
 ## Adaptive expression correction
 
@@ -110,7 +110,7 @@ By default, relative keys with the same name on one actor's outfit share a row a
 - The master slider adjusts all linked entries within their individual ranges. Click the arrow, double-click the master row, or press **Space** to expand it. Moving a child slider pins that entry independently, even at zero.
 - Click **Follow** on a child to rejoin the group. On the master row, **Follow** clears the master value and keeps pinned entries. Each mesh can have a different base weight or automatic binding. If all entries are pinned, release at least one child before using the master slider.
 - On **Sculpt**, clear **Link same names** to see individual meshes. Trial edits apply to the selected actor. Returning to **Expression** releases them.
-- Saving a master value requires profile format version 4 or later. Existing per-mesh overrides remain pinned. Before returning to 1.0.7, restore a backup of `profiles.txt` or release every master value in the newer plugin and save. Move combined presets containing `@set` out of the presets folder as well.
+- Legacy files need format version 4 or later to store linked totals. Existing per-mesh overrides remain pinned. Before returning to 1.0.7, restore a compatible backup and move presets containing `@set` out of the presets folder.
 
 ## Share a scale with AVM
 
@@ -195,9 +195,26 @@ Reopening the panel keeps unchanged gear loaded. If you replace a model with a f
 
 Automatic expressions work with the mirror closed. You do not need a separate shader installation for the mirror. The plugin package excludes game models, textures, and shader packs.
 
+## Save and share a character profile
+
+These steps apply to development builds with **Export profile** and **Import profile**. The published 1.2.4 build still uses one `profiles.txt`.
+
+1. Open **Expression → Advanced** and check the filename at the bottom, such as `profiles/shinano.txt` or `profiles/mizuki.txt`. Click **Save** after editing or resetting a strength. Files are created as needed.
+2. Click **Export profile**. Under file type, choose **Strengths only** (default) or include the bindings, pins, absolute time and tongue cues of verified meshes on the current outfit. Choose a new name outside the settings folder. Send only this TXT file.
+3. Equip the intended outfit and check its profile ID. Click **Import profile** and select the TXT. Choosing **Strengths only** under file type keeps your existing mesh settings even when the file contains bindings. All six strengths are replaced, including values of 100%.
+4. Review the old and new values. A full import replaces settings on matched meshes and clears entries missing from the file. If any model or mesh cannot be verified, the full import stops. Cancel or confirm to preview. Click **Save** to keep the changes. This also saves other pending panel edits.
+
+Actors using the same profile share its six strengths. Mixed and custom outfits use separate `@mixed.txt` and `@custom.txt` files and share strengths only. Linked totals, global mode, unassigned legacy records, UI preferences and combined presets stay local. To install manually, close the game and place the file under its exact ID in `WorldShapeKeys/profiles/` only if that file is absent. Use the panel to import into an existing profile. Keep the file contents and checksum line intact.
+
+### Automatic migration and rollback
+
+- The first time the plugin reads a version 1–5 `profiles.txt`, it keeps the original and verifies a byte-for-byte copy called `profiles.txt.before-split.bak`. Existing role files take precedence. Keep `profiles/_migration.log` for the conflict report and to prevent old settings from returning after a reset.
+- After an interrupted write, keep `profiles/_pending`. Check free space, file locks and permissions, then restart to resume. If loading fails, the plugin blocks saves. Copy the whole settings folder and `runtime.log` before restarting. Close the game before repairing files. Avoid blank replacements. If an older build modified the original, back up both sets separately.
+- To roll back, close the game and back up the entire `profiles/` directory, the original and its backup. Restore the previous DLL and its original `profiles.txt`. If the original changed, copy the migration backup to `profiles.txt`. Older builds see only pre-upgrade settings. To return to this build, restore the new directory with its matching original and backup.
+
 ## Advanced settings and saving
 
-<img src="../docs/images/advanced-en.png" width="690" alt="Standalone panel with Advanced expanded, showing Native signal, Diagnostics, Recalibrate, strength, theme, and Save controls">
+<img src="../docs/images/advanced-en.png" width="690" alt="Development build, offline panel with Export profile, Import profile and Save">
 
 Select a key, open **Advanced**, and choose a movement under **Native signal**. Before clicking **Recalibrate**, let the character settle into a neutral expression with eyes open and mouth closed. Special actions such as sticking out the tongue need their own motion triggers.
 
@@ -292,7 +309,9 @@ All paths in this table are relative to `nativePC/plugins/WorldShapeKeys/`. Ther
 
 | Path | Contents |
 | --- | --- |
-| `profiles.txt` | Profiles and overrides saved from the panel |
+| `profiles/<id>.txt` | Per-character settings in the development build |
+| `profiles/_shared.txt` | Mode, linked totals, mesh selections and local compatibility records |
+| `profiles.txt` | Original file for first-run migration and rollback |
 | `ui.ini` | Panel and mirror themes, key name display, standalone language and weight slider range |
 | `control.txt` | Optional control script |
 | `presets/` | Personal combined presets |

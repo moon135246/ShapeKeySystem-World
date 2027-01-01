@@ -316,6 +316,7 @@ void baseLayerTest(){
 #include "test_range.inc"
 #include "test_handoff.inc"
 #include "test_general.inc"
+#include "test_roles.inc"
 void templateRestTest(){
     namespace c=catalog;
     size_t profiles=0,bindings=0,curved=0,split=0,meters=0;
@@ -1077,7 +1078,7 @@ int wmain(int argc, wchar_t** argv) {
         sceneExitTest();linkedTest(argv[1]);rangeTest(argv[1]);handoffTest();eyelidTest();adaptiveTest();visitorFitTest();
         baseLayerTest(); templateRestTest(); takeoverRestTest();
         checksumCacheTest(argv[1]);indexedVertexTest();npcAliasTest(argv[1]);
-        regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();cadenceTest();
+        regionalTest(argv[1]);roleTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();cadenceTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(argv[1]); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;

@@ -1,5 +1,32 @@
 // Hidden Win32 controls, no game, input simulation or foreground windows.
+// Only the OS picker and modal reply are substituted. Exercise the actual
+// WM_COMMAND handlers, option filters, confirmation text and disk writes.
+#define NOMINMAX
+#include <windows.h>
+#include <commdlg.h>
+#include <string>
+namespace dialogs {
+std::wstring path,title,warning,filter;
+DWORD selection=1;
+UINT flags{};
+int reply=IDCANCEL;
+BOOL choose(OPENFILENAMEW* dialog){
+    title=dialog->lpstrTitle;
+    filter=dialog->lpstrFilter;
+    dialog->nFilterIndex=selection;
+    return !wcscpy_s(dialog->lpstrFile,dialog->nMaxFile,path.c_str());
+}
+int confirm(HWND,const wchar_t* text,const wchar_t*,UINT style){
+    warning=text;flags=style;return reply;
+}
+}
+#define GetOpenFileNameW dialogs::choose
+#define GetSaveFileNameW dialogs::choose
+#define MessageBoxW dialogs::confirm
 #include "中文面板.cpp"
+#undef GetOpenFileNameW
+#undef GetSaveFileNameW
+#undef MessageBoxW
 #include <iostream>
 namespace sks::mirror {void toggle(HWND,HWND,int,const std::filesystem::path&){}}
 namespace sks {
@@ -60,7 +87,7 @@ void notifyPage(unsigned language){
 }
 void run(std::wstring_view first){
     PanelData state;data=&state;
-    auto home=output/L"fixture";
+    auto home=output/L"fixture"/std::to_string(GetTickCount64());
     fs::create_directories(home);
     state.file=home/L"profiles.txt";state.health.clear();state.live.mode="auto";
     constexpr auto initialUi="[Appearance]\r\nPanel=Light\r\nMirror=Dark\r\n";
@@ -127,6 +154,20 @@ void run(std::wstring_view first){
     };
     auto ticks=[](HWND bar){return SendMessageW(bar,TBM_GETRANGEMAX,0,0);};
     auto checkRangeText=[]{
+        check(visible(RoleFile)&&visible(RoleImport)&&visible(RoleExport)&&visible(Save),"missing profile controls");
+        check(label(h(RoleFile))==L"profiles/arkit.txt"&&
+              label(h(RoleExport))==(lang::english()?L"Export profile":L"导出角色方案")&&
+              label(h(RoleImport))==(lang::english()?L"Import profile":L"导入角色方案"),"profile translations");
+        RECT client{};GetClientRect(wnd,&client);LONG right=0;
+        for(int id:{RoleFile,RoleExport,RoleImport,Save}){
+            auto item=h(id);RECT box{};GetWindowRect(item,&box);MapWindowPoints(nullptr,wnd,(POINT*)&box,2);
+            auto dc=GetDC(item);auto old=SelectObject(dc,id==Save?buttonFont:font);
+            auto text=label(item);SIZE size{};GetTextExtentPoint32W(dc,text.data(),int(text.size()),&size);
+            SelectObject(dc,old);ReleaseDC(item,dc);
+            check(box.left>=right&&box.bottom<=client.bottom&&box.right<=client.right&&
+                  box.right-box.left>=size.cx+px(id==Save?20:5),"profile control clipped");
+            right=box.right;
+        }
         auto box=h(ScaleRange);
         RECT rc{};GetClientRect(box,&rc);
         auto dc=GetDC(box);auto old=SelectObject(dc,font);
@@ -149,6 +190,38 @@ void run(std::wstring_view first){
     check(visible(ScaleRange)&&sel(ScaleRange)==0&&SendMessageW(h(ScaleRange),CB_GETCOUNT,0,0)==3,"advanced ranges");
     if(first.empty()){
         checkRangeText();snapshot(L"advanced-zh.png");
+        dialogs::path=(home.parent_path()/("share-"+std::to_string(GetTickCount64())+".txt")).wstring();
+        clickButton(RoleExport);
+        auto gainsBytes=roles::read(dialogs::path);
+        check(!roles::decode(gainsBytes).full&&dialogs::title.find(L"arkit")!=std::wstring::npos&&
+              dialogs::filter.starts_with(L"仅分区强度"),"export default");
+        dialogs::selection=2;clickButton(RoleExport);
+        check(roles::read(dialogs::path)==gainsBytes&&label(h(Status)).starts_with(L"导出失败"),"overwrote existing file");
+        dialogs::path+=L".full.txt";clickButton(RoleExport);
+        check(roles::decode(roles::read(dialogs::path)).full,"full button export");
+        dialogs::selection=1;clickButton(RoleImport);
+        check(dialogs::warning.find(L"会清除")!=std::wstring::npos&&(dialogs::flags&MB_DEFBUTTON2)&&!state.dirty,
+              "cancel not default or overwritten");
+        std::cout<<"PASS native role buttons, file scope, no clobber and default cancel (simulated OS dialogs)\n";
+        {
+            RoleView view;
+            auto doc=roles::share(*current,*outfit,true);
+            doc.profile.setBlink(doc.id,173);
+            check(!importRole(view,doc,false,[](auto& s){
+                check(s.find(L"173%")!=s.npos&&s.find(L"会清除")!=s.npos,"missing overwrite warning");
+                return false;
+            })&&!state.dirty&&state.revision==view.revision&&state.profile==view.edits,"cancel mutated profile");
+            check(importRole(view,doc,true,[](auto& s){return s.find(L"保留全部绑定")!=s.npos;})&&
+                  state.dirty&&current->blinkPercent()==173&&state.profile->rows.empty(),"gains preview");
+            bool refused=false;
+            try{importRole(view,doc,false,[](auto&){return true;});}catch(...){refused=true;}
+            check(refused&&state.profile->rows.empty(),"stale dialog applied");
+            clickButton(Save);
+            check(!state.dirty&&state.onDisk.size()==1&&state.onDisk.contains("arkit"),"save from native panel");
+            clickButton(BlinkDefault);clickButton(Save);
+            check(roles::combine(state.onDisk).blink.empty(),"reset from native panel");
+            std::cout<<"PASS role controls, cancel, preview, stale confirmation, save and reset\n";
+        }
         auto revision=state.revision;
         externalRange(2);
         check(sel(ScaleRange)==2&&ticks(h(Slider))==20000&&revision==state.revision&&!rangeAlertShown,
@@ -272,7 +345,7 @@ void run(std::wstring_view first){
     bound.select({.3f,.3f},true,.3f);check(bound.scale()==0,"locked key widened");
     chooseRange(0);check(weightSlider.scale()==2&&edited()->manual.at(rangeKey)==10,"range switch clamped weight");
     clickButton(Release);check((!edited()||!edited()->manual.contains(rangeKey))&&weightSlider.scale()==0,"restore follow");
-    clickButton(NetworkView);check(!visible(ScaleRange),"range on diagnostics");clickButton(NetworkView);
+    clickButton(NetworkView);check(!visible(ScaleRange)&&!visible(RoleImport)&&!visible(RoleExport),"role overlap on diagnostics");clickButton(NetworkView);
     clickButton(Advanced);enter(L"1.5");
     check(!visible(ScaleRange)&&weightSlider.scale()==1&&ticks(h(Slider))==3000&&
           skin::appearance.weightRange()==0&&label(h(Value))==L"1.500","local precise expansion");
@@ -304,6 +377,11 @@ void run(std::wstring_view first){
     state.standaloneKey=VK_NEXT;
     caption(ClosePanel,std::wstring(platform::keyLabel(state.standaloneKey))+L"   收起"_ui);
     checkRangeText();snapshot(L"standalone-en.png");
+    check(importSummary(*current,roles::share(*current,*outfit,true)).find(L"will be cleared")!=std::wstring::npos,
+          "English import summary");
+    dialogs::selection=2;dialogs::reply=IDOK;clickButton(RoleImport);
+    check(dialogs::warning.find(L"Keep all bindings")!=std::wstring::npos&&dialogs::filter.starts_with(L"Use file scope")&&
+          label(h(Status)).starts_with(L"Imported for preview"),"English strengths-only button import");
     clickButton(PanelDark);
     snapshot(L"standalone-dark.png");
     clickButton(PanelLight);
@@ -459,7 +537,7 @@ void run(std::wstring_view first){
     checkRangeText();snapshot(L"hub-small-advanced.png");
     notifyPage(WPH_LANG_ZH);snapshot(L"hub-small-advanced-zh.png");checkRangeText();
     for(int scale:{96,120,144,168,192}){
-        SetWindowPos(viewport,nullptr,0,0,MulDiv(624,scale,96),MulDiv(608,scale,96),SWP_NOZORDER|SWP_NOACTIVATE);
+        SetWindowPos(viewport,nullptr,0,0,MulDiv(624,scale,96),MulDiv(644,scale,96),SWP_NOZORDER|SWP_NOACTIVATE);
         layoutHub();checkRangeText();
         notifyPage(WPH_LANG_EN);checkRangeText();notifyPage(WPH_LANG_ZH);
     }

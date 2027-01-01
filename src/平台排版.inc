@@ -87,7 +87,10 @@ void arrangeControls(){
         place(BlinkPeak,right-278,y+96,172,26);place(BlinkDefault,right-101,y+95,101,27);
         place(PanelLight,67,y+133,46,25);place(PanelDark,113,y+133,46,25);
         place(MirrorLight,233,y+133,46,25);place(MirrorDark,279,y+133,46,25);
-        combo(ScaleRange,391,y+132,std::min(149,right-502));place(Save,right-101,y+132,101,27);
+        combo(ScaleRange,391,y+132,std::min(149,right-502));
+        place(RoleFile,15,y+168,right-390,27);
+        place(RoleExport,right-364,y+168,121,27);place(RoleImport,right-233,y+168,122,27);
+        place(Save,right-101,y+168,101,27);
     }
 }
 void moveCanvas(int newX,int newY){

@@ -21,7 +21,7 @@ constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
     PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,Language,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,
-    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,ScaleRange,LastControl=ScaleRange,RangeAlert};
+    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,ScaleRange,RoleFile,RoleExport,RoleImport,LastControl=RoleImport,RangeAlert};
 platform::Registration registration;
 bool pageEnglish{},pageManaged{};
 const wchar_t* baseCaption[LastControl+1]{};
@@ -43,7 +43,7 @@ skin::Portrait* portrait{};
 int hoverZone=-1;
 std::wstring equipmentCaption,health,partIssue,lastIssue;
 bool cancelDrag=false;
-constexpr int panelWidth=660,compactHeight=584,diagnosticHeight=685,advancedHeight=753;
+constexpr int panelWidth=660,compactHeight=584,diagnosticHeight=685,advancedHeight=789;
 PanelData* data{};int dpi=96;bool ready=false,shownOnce=false;
 std::shared_ptr<const Outfit> outfit;
 bool expanded=false,diagnostic=false;
@@ -427,6 +427,9 @@ void refreshStatus(){
     int region=std::clamp(sel(GainBox),0,int(GainCount)-1);
     const int pct=current->percent(region);
     const bool hasRole=outfit&&!outfit->rows.empty()&&!current->blinkScope.empty();
+    caption(RoleFile,hasRole?L"profiles/"+wide(current->blinkScope)+L".txt":L"—");
+    EnableWindow(h(RoleImport),hasRole&&!failed);
+    EnableWindow(h(RoleExport),hasRole&&!failed);
     caption(BlinkLabel,std::to_wstring(pct)+L"%");
     EnableWindow(h(GainBox),hasRole);
     EnableWindow(h(BlinkScale),hasRole);
@@ -472,11 +475,16 @@ template<class Change> bool edit(bool scoped,Change change){
     std::lock_guard guard(data->lock);
     if(data->outfit!=outfit||(scoped&&!mesh()))return false;
     auto modified=std::make_shared<Profile>(*data->profile);
-    alignRows(*modified,*outfit);
     if(scoped){
+        alignRows(*modified,*outfit);
+        alignTimes(*modified,*outfit,data->effective->blinkScope);
         forSelection([&](const EquippedRow& row,const Key&){
             auto found=data->effective->rows.find(row.id);
-            if(found!=data->effective->rows.end())modified->rows[row.id]=found->second;
+            auto& edit=modified->rows[row.id];
+            if(found!=data->effective->rows.end())edit=found->second;
+            edit.signature=row.signature;
+            if(found==data->effective->rows.end()&&!row.mesh->relative&&modelHasRole(*data->effective,*outfit,row))
+                edit.character=data->effective->blinkScope;
         });
     }
     change(*modified);data->profile=modified;data->resolve();
@@ -506,9 +514,9 @@ void changeWeight(float value,bool commit){
     const auto* previous=edited();
     bool alreadyManual=group?current->masters.contains(group->id):previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
     value=weightSlider.original.limit(value,m->relative);
-    if(edit(true,[&](Profile& p){
+    if(edit(!group,[&](Profile& p){
         if((p.mode.empty()?legacy->mode:p.mode)=="off")p.mode="manual";
-        if(group)p.masters[group->id]=value;
+        if(group)editTotal(p,*outfit,*group,current->blinkScope,value);
         else{auto& e=p.rows[rowId()];if(m->relative)e.manual[k->name]=value;else e.time=value;}
     })){
         if(m->relative&&localTarget.id){
@@ -559,8 +567,8 @@ LRESULT CALLBACK weightInput(HWND box,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWOR
 }
 void release(){
     auto k=key();if(!k)return;
-    if(edit(true,[&](Profile& p){
-        if(master())p.masters.erase(selection()->group->id);
+    if(edit(!master(),[&](Profile& p){
+        if(master())editTotal(p,*outfit,*selection()->group,current->blinkScope);
         else{auto& r=p.rows[rowId()];if(mesh()->relative)r.manual.erase(k->name);else r.time.reset();}
     })){
         fillKeys();tell(L"已恢复跟随"_ui);refreshStatus();
@@ -576,7 +584,7 @@ void setBinding(){
         else return;
     }
     if(edit(true,[&](Profile& p){
-        if(master())p.masters.erase(selection()->group->id);
+        if(master())editTotal(p,*outfit,*selection()->group,current->blinkScope);
         forSelection([&](const EquippedRow& row,const Key& item){
             auto& r=p.rows[row.id];r.reviewed=true;
             if(b==-2)r.bindings.erase(item.name);else r.bindings[item.name]=b;
@@ -592,13 +600,12 @@ void useTemplate(bool automatic){
         refreshCharacters();tell(L"当前装备没有可驱动的匹配键。"_ui);return;
     }
     if(edit(false,[&](Profile& p){
+        alignRows(p,*outfit);
         for(const auto& row:outfit->rows){
             if(!row.mesh->relative)continue;
             auto was=settingsFor(&row);int old=assignedTemplate(was,row.matches);
             if(!row.matches[next].score()&&old<0)continue;
-            auto& r=p.rows[row.id];if(was)r=*was;
-            r.signature=row.signature;
-            if(!automatic||old!=next)applyCharacter(r,row.matches,next,*legacy);
+            roles::selectRole(p,row,next,*legacy,automatic);
         }
         p.mode="auto";
     })){
@@ -752,9 +759,11 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         if(id==Advanced&&ev==BN_CLICKED)advancedLayout(!expanded);
         if(expanded&&id==NetworkView&&ev==BN_CLICKED){diagnostic=!diagnostic;advancedLayout(true);}
         if(diagnostic&&(id==PrevHunter||id==NextHunter)&&ev==BN_CLICKED)browseNetwork(id==NextHunter?1:-1);
-        if(expanded&&!diagnostic&&ev==BN_CLICKED&&(id==Save||(id>=PanelLight&&id<=MirrorDark))&&
+        if(expanded&&!diagnostic&&ev==BN_CLICKED&&(id==Save||id==RoleExport||id==RoleImport||(id>=PanelLight&&id<=MirrorDark))&&
            lp&&reinterpret_cast<HWND>(lp)==h(id)&&IsWindowEnabled(h(id))){
-            if(id==Save)save();else changeAppearance(id);
+            if(id==Save)save();
+            else if(id==RoleImport||id==RoleExport)transferRole(id==RoleImport);
+            else changeAppearance(id);
         }
         if(id==PreviewTongue&&ev==BN_CLICKED&&key()&&binding(key()->name)==TongueCue){
             std::lock_guard guard(data->lock);
@@ -803,7 +812,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 }
 constexpr bool additionalControl(int id){
     switch(id){
-    case Save:case PanelLight:case PanelDark:case MirrorLight:case MirrorDark:
+    case RoleFile:case RoleExport:case RoleImport:case Save:case PanelLight:case PanelDark:case MirrorLight:case MirrorDark:
     case ScaleRange:case GainBox:case BlinkLabel:case BlinkScale:case BlinkPeak:case BlinkDefault:
     case SourceLabel:case ModeLabel:case Source:case Mode:case Stats:case Calibrate:case PreviewTongue:
     case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
@@ -907,7 +916,10 @@ void widgets(bool detailsOnly=false){
     stat(L"",BlinkPeak,365,654,170);button(BlinkDefault,L"恢复默认",540,648,101,27);
     button(PanelLight,L"主界面浅色",71,684,46,25);button(PanelDark,L"主界面深色",117,684,46,25);
     button(MirrorLight,L"表情镜浅色",237,684,46,25);button(MirrorDark,L"表情镜深色",283,684,46,25);
-    button(Save,L"保存方案",540,683,101,27);
+    stat(L"",RoleFile,19,724,246,24);
+    button(RoleExport,L"导出角色方案",277,719,121,27);
+    button(RoleImport,L"导入角色方案",408,719,122,27);
+    button(Save,L"保存方案",540,719,101,27);
 }
 void advancedLayout(bool open){
     expanded=open;if(!open)diagnostic=false;
@@ -928,7 +940,7 @@ void advancedLayout(bool open){
         if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(644),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         ShowWindow(h(NetworkView),open?SW_SHOWNA:SW_HIDE);
         for(int id:{PrevHunter,NextHunter})ShowWindow(h(id),diagnostic?SW_SHOWNA:SW_HIDE);
-        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save,ScaleRange,GainBox,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault})
+        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,RoleFile,RoleExport,RoleImport,Save,ScaleRange,GainBox,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault})
             ShowWindow(h(id),open&&!diagnostic?SW_SHOWNA:SW_HIDE);
     }
     caption(Advanced,open?L"收起高级设置"_ui:L"展开高级设置"_ui);

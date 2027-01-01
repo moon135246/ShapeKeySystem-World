@@ -141,9 +141,10 @@ DWORD WINAPI worker(void*){
         std::ofstream(logPath,std::ios::trunc)<<"World ShapeKeySystem " SKS_VERSION "\n";
         if(earlyPool)log("SPL startup near_pool="+std::to_string(earlyPool));
         panel.file=dir/L"profiles.txt";
-        try{panel.profile=std::make_shared<Profile>(readProfile(panel.file));}
+        auto profiles=std::make_shared<Profile>();
+        try{roles::load(panel.file,panel.onDisk,*profiles);}
         catch(const std::exception& ex){panel.loadFailed=true;log(ex.what());}
-        panel.saved=panel.profile;panel.resolve();
+        panel.profile=panel.saved=profiles;panel.resolve();
         auto& interfaceState=combo::service();
         interfaceState.dir=dir/L"presets";
         if(!interfaceState.reload())log("presets: "+interfaceState.error);

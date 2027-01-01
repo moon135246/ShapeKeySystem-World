@@ -7,6 +7,7 @@
 #include "键名库.hpp"
 #include "联机状态.hpp"
 #include <iomanip>
+#include <sstream>
 #include <deque>
 #include <optional>
 #include <set>
@@ -20,6 +21,9 @@ struct MotionCue {unsigned motion;float frame;};
 struct RowSettings {
     std::string character,signature;bool reviewed=false;
     std::optional<MotionCue> tongueCue;
+    // Keep compatibility rows local even after the runtime resolves a template.
+    bool localOnly=false;
+    std::optional<uint32_t> fileOrdinal; // Stable when a different outfit borrows this ordinal.
     Weights manual;
     Weights following; // Resolved master values, never serialized as per-mesh pins.
     std::map<std::string,int> bindings; // -1 explicitly disables the inherited automatic signal.
@@ -44,6 +48,17 @@ struct Profile {
     std::string mode; // empty follows control.txt
     std::map<RowId,RowSettings> rows;
     std::map<linked::Id,float> masters;
+    // A mesh can be manually switched between compatible templates. Selection
+    // stays local, the inactive template retains its own bindings and pins.
+    using Identity=std::pair<std::string,std::string>;
+    std::map<Identity,std::string> selected;
+    struct MasterTarget {
+        std::string scope;
+        std::set<Identity> meshes;
+        auto operator<=>(const MasterTarget&)const=default;
+    };
+    using Total=std::pair<linked::Id,MasterTarget>;
+    std::map<Total,float> totals; // New totals are local to the verified group.
     std::map<std::string,int> blink;
     std::map<std::pair<std::string,int>,int> regional;
     int percent(int part)const{
@@ -72,10 +87,9 @@ inline bool panelMode(const std::string& mode){
     return mode.empty()||mode=="auto"||mode=="manual"||mode=="play"||mode=="motion"||mode=="off";
 }
 inline bool retiredProfile(std::string_view id){return id=="re9_minimal"||id=="re9_mmd";}
-inline Profile readProfile(const std::filesystem::path& path){
+inline Profile parseProfile(std::istream& f){
     Profile result;
-    if(!std::filesystem::exists(path))return result;
-    std::ifstream f(path,std::ios::binary);std::string line;
+    std::string line;
     check(bool(std::getline(f,line)),"empty profile");
     if(!line.empty()&&line.back()=='\r')line.pop_back();
     check(line=="WorldShapeKeys 1"||line=="WorldShapeKeys 2"||line=="WorldShapeKeys 3"||line=="WorldShapeKeys 4"||line=="WorldShapeKeys 5","invalid profile header");
@@ -128,20 +142,25 @@ inline Profile readProfile(const std::filesystem::path& path){
             row->bindings[name]=ch;
         }else throw std::runtime_error("invalid profile line");
     }
-    check(f.eof(),"profile read failed");return result;
+    check(f.eof()&&!f.bad(),"profile read failed");return result;
 }
-inline void saveProfile(const Profile& profile,const std::filesystem::path& path){
-    auto temp=path;temp+=L".tmp";
-    std::ofstream f(temp,std::ios::binary|std::ios::trunc);
-    check(bool(f),"open profile failed");f<<std::setprecision(std::numeric_limits<float>::max_digits10);
-    f<<"WorldShapeKeys "<<(!profile.regional.empty()?5:!profile.masters.empty()?4:profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
+inline Profile readProfile(const std::filesystem::path& path){
+    if(!std::filesystem::exists(path))return {};
+    std::ifstream f(path,std::ios::binary);return parseProfile(f);
+}
+inline bool storedRow(const RowSettings& row){
+    return !row.manual.empty()||!row.bindings.empty()||!row.character.empty()||row.time||row.tongueCue;
+}
+inline void writeProfile(std::ostream& f,const Profile& profile,bool legacy=true,bool includeEmpty=false){
+    f<<std::setprecision(std::numeric_limits<float>::max_digits10);
+    if(legacy)f<<"WorldShapeKeys "<<(!profile.regional.empty()?5:!profile.masters.empty()?4:profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
     for(auto& [id,v]:profile.masters)
         f<<"linked "<<std::quoted(id.first)<<" "<<std::quoted(id.second)<<" "<<v<<"\n";
     for(auto& [k,v]:profile.regional)
         f<<"gain "<<std::quoted(k.first)<<" "<<gainId[k.second]<<" "<<v<<"\n";
     for(auto& [scope,v]:profile.blink)f<<"blink "<<std::quoted(scope)<<" "<<v<<"\n";
     for(const auto& [id,row]:profile.rows){
-        if(row.manual.empty()&&row.bindings.empty()&&row.character.empty()&&!row.time&&!row.tongueCue)continue;
+        if(!storedRow(row)&&legacy&&!includeEmpty)continue;
         f<<"mesh "<<std::quoted(id.first)<<" "<<id.second<<"\n";
         f<<"identity "<<std::quoted(row.signature)<<" "<<row.reviewed<<"\n";
         if(!row.character.empty())f<<"character "<<std::quoted(row.character)<<"\n";
@@ -155,6 +174,11 @@ inline void saveProfile(const Profile& profile,const std::filesystem::path& path
             }else f<<"bind "<<std::quoted(name)<<" "<<ch<<"\n";
         }
     }
+}
+inline void saveProfile(const Profile& profile,const std::filesystem::path& path){
+    auto temp=path;temp+=L".tmp";
+    std::ofstream f(temp,std::ios::binary|std::ios::trunc);
+    check(bool(f),"open profile failed");writeProfile(f,profile);
     f.close();check(bool(f),"profile write failed");
     check(MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE,"profile replace failed");
 }
@@ -479,6 +503,7 @@ struct Outfit {
         int choice=-1;
         for(const auto& row:rows){
             auto it=profile.rows.find(row.id);if(it==profile.rows.end())continue;
+            if(!row.mesh->relative)continue;
             int p=assignedTemplate(&it->second,row.matches);
             if(p<0||!combined[p].score())continue;
             if(choice>=0&&p!=choice)return -2;
@@ -492,6 +517,7 @@ struct Outfit {
     }
 };
 #include "方案迁移.inc"
+#include "角色存储.inc"
 struct PanelData {
     std::mutex lock;
     std::atomic<bool> wantNetwork{};
@@ -509,6 +535,7 @@ struct PanelData {
     uint64_t localId{},localRevision{};
     InputPose live;std::filesystem::path file;bool dirty=false,loadFailed=false;
     std::shared_ptr<const Profile> effective=profile,saved=profile;
+    roles::Files onDisk; // Startup, then owned only by the single save worker.
     // Caller holds lock; recalculated only on equipment, configuration or user edits.
     void resolve(){
         ++revision;
@@ -517,6 +544,7 @@ struct PanelData {
         for(auto& r:outfit->rows){
             auto found=profile->rows.find(r.id);
             if(found==profile->rows.end()||!found->second.signature.empty())continue;
+            if(!legacyFits(found->second,r))continue;
             if(!identified)identified=std::make_shared<Profile>(*profile);
             identified->rows.at(r.id).signature=r.signature;
         }
@@ -531,7 +559,7 @@ struct SaveSnapshot {
     bool failed;
 };
 inline SaveSnapshot captureSave(PanelData& data){
-    return {data.revision,data.effective,data.file,data.loadFailed};
+    return {data.revision,data.profile,data.file,data.loadFailed};
 }
 inline bool commitSave(PanelData& data,const SaveSnapshot& s){
     data.saved=s.profile;
