@@ -8,8 +8,8 @@
 
 ## First launch
 
-1. Check that you have the Steam edition of Monster Hunter: World / Iceborne 15.23.00 (421810). Install the matching version of Stracker's Loader and its prerequisites. Shape Key System 1.2.2 follows the game's DX11 or DX12 setting. Restart the game after changing it.
-2. Close the game. Extract [ShapeKeySystem-World-v1.2.2.zip](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.2.2/ShapeKeySystem-World-v1.2.2.zip) and merge `nativePC` into the folder containing `MonsterHunterWorld.exe`. The plugin should be at `nativePC/plugins/WorldShapeKeys.dll`. The adjacent `WorldShapeKeys/` folder includes the changelog and licenses.
+1. Check that you have the Steam edition of Monster Hunter: World / Iceborne 15.23.00 (421810). Install the matching version of Stracker's Loader and its prerequisites. Shape Key System 1.2.3 follows the game's DX11 or DX12 setting. Restart the game after changing it.
+2. Close the game. Extract [ShapeKeySystem-World-v1.2.3.zip](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.2.3/ShapeKeySystem-World-v1.2.3.zip) and merge `nativePC` into the folder containing `MonsterHunterWorld.exe`. The plugin should be at `nativePC/plugins/WorldShapeKeys.dll`. The adjacent `WorldShapeKeys/` folder includes the changelog and licenses.
 3. Install and equip an outfit or face mod with MHWKEYS v1 or v2. Follow the mod author's instructions for required pieces. The built-in profiles can follow expressions automatically without a configuration file.
 4. **Standalone** users can press **PgDn** (Page Down) with the game in focus to open or close the panel. **World Plugin Hub** users can open the Hub and select **Shape Key System**. In Chinese, look for 形态键系统 or the compact label 形态. The default Hub shortcuts are usually **Home / F9**. Hub 0.3.1 used **F10**. Your Hub settings take precedence. Once connected, the plugin stops listening for PgDn and F8.
 
@@ -21,7 +21,7 @@
 
 Check which renderer your upscaler requires. The plugin package does not include an upscaler, and you can use shape keys without one.
 
-- **MHW DLSS 0.40.0** was tested with DX12. Shape Key System waits for the upscaler's startup checks. This can take about two minutes on some systems. If `check-length code=1414` keeps appearing in the log, check that you installed 1.2.2.
+- **MHW DLSS 0.40.0** was tested with DX12. Shape Key System waits for the upscaler's startup checks. This can take about two minutes on some systems. If `check-length code=1414` keeps appearing in the log, check that you installed 1.2.3.
 - **MHWSS 1.0.2** users seeing repeated `different render device` messages in an older Shape Key System log should update Shape Key System to 1.0.9 or later.
 - If the keys still do not move, include the game version, GPU model, upscaler version, and the current `WorldShapeKeys/runtime.log` in your report. See [test coverage (Chinese)](../docs/VALIDATION.md).
 
@@ -68,7 +68,7 @@ These controls scale the automatic expression signals. Custom rules that read th
 
 ## Adaptive expression correction
 
-**Development build · Two-way blink correction** If the exported rest shape or a fixed sculpt widens the eye and several eyelid samples still show a gap at 1, the primary automatic blink gains a little extra travel near closure, up to **1.5**. The two sides are measured independently. A shared key stops when the first side reaches its limit. Smiles, partial blinks and squints count towards closure. Above 1 the mirror reports the actual primary blink weight.
+**1.2.3 · Two-way blink correction** If the exported rest shape or a fixed sculpt widens the eye and several eyelid samples still show a gap at 1, the primary automatic blink gains a little extra travel near closure, up to **1.5**. The two sides are measured independently. A shared key stops when the first side reaches its limit. Smiles, partial blinks and squints count towards closure. Above 1 the mirror reports the actual primary blink weight.
 
 Setting blink strength below 100% disables the extra travel. A slight gap may remain when samples are unreliable, a corner has already closed or the model has custom limits. Automatic correction leaves manual edits, presets and external overrides intact and never triggers the manual range notice. Use **Follow** to resume automatic correction.
 
@@ -112,7 +112,7 @@ By default, relative keys with the same name on one actor's outfit share a row a
 - On **Sculpt**, clear **Link same names** to see individual meshes. Trial edits apply to the selected actor. Returning to **Expression** releases them.
 - Saving a master value requires profile format version 4 or later. Existing per-mesh overrides remain pinned. Before returning to 1.0.7, restore a backup of `profiles.txt` or release every master value in the newer plugin and save. Move combined presets containing `@set` out of the presets folder as well.
 
-## Extended shape key range (development build)
+## Extended shape key range
 
 1. In **Expression**, select a relative key with a 0–1 range, click the number above the slider, type a value and press Enter. In **Sculpt**, type the value and click **Set**. Try -0.1 or 1.1 first. Negative values reverse the displacement from the reference key. A weight of 1.5 applies 150% of that displacement.
 2. Sliders default to **Normal** (0–1). Entering 1.5 or −0.5 temporarily widens just that slider to −1 through 2. Entering −3 widens it to −10 through 10. Guide marks indicate 0 and 1. Values outside 0–1 appear in orange. To set a shared scale for expression, sculpt and group strength sliders, open **Expression → Advanced → Range** and select **Normal**, **Wide** or **Full**. The panel saves this preference in `ui.ini`. Changing it preserves all weights and keeps outlying values visible.
@@ -291,13 +291,13 @@ All paths in this table are relative to `nativePC/plugins/WorldShapeKeys/`. Ther
 | `user/names/` | Custom Chinese translations for key names |
 | `runtime.log` | Log for the current session. Copy the relevant lines before restarting. |
 
-**A mesh flickers or the face briefly turns black.** Check that you installed 1.2.2. If you can reproduce the issue, record the scene and motion, and save `nativePC/plugins/WorldShapeKeys/runtime.log` before the next launch. The `wmpBusyReuses` counter tracks how often the plugin reused a confirmed expression. It cannot tell you how many frames flickered.
+**A mesh flickers or the face briefly turns black.** Check that you installed 1.2.3. If you can reproduce the issue, record the scene and motion, and save `nativePC/plugins/WorldShapeKeys/runtime.log` before the next launch. The `wmpBusyReuses` counter tracks how often the plugin reused a confirmed expression. It cannot tell you how many frames flickered.
 
 **Expressions stop updating after outfit changes.** Keep the current runtime.log. When several characters share a scene, the plugin reserves space for your hunter. If a piece is still waiting, check `local_keys`, `local_denied` and `pool_waiting`. If you use SharpPluginLoader and keep seeing `check-length code=1414`, include the startup `near_pool` entry and plugin versions in your report.
 
-**The panel keeps showing Retry or 0/0.** Check the installed build and look for `DX11 game swap` or `DX12 game queue` in the log to identify the active renderer. For `unsupported vertex heap` on older versions, update to 1.2.2. The plugin reads the actual vertex buffer type. You can leave the GPU settings and exported model unchanged. If retries continue, note the part and reason shown in the panel, save the current `runtime.log`, and say whether this happened at save selection, while trying on gear, or after entering a base.
+**The panel keeps showing Retry or 0/0.** Check the installed build and look for `DX11 game swap` or `DX12 game queue` in the log to identify the active renderer. For `unsupported vertex heap` on older versions, update to 1.2.3. The plugin reads the actual vertex buffer type. You can leave the GPU settings and exported model unchanged. If retries continue, note the part and reason shown in the panel, save the current `runtime.log`, and say whether this happened at save selection, while trying on gear, or after entering a base.
 
-**The panel will not open.** Look for `World ShapeKeySystem 1.2.2` in the log. If there is no log, check the loader, DLL location, and folder permissions. If you see `registered world.shapekeys`, open the panel through the Hub. For standalone use, check the latest `UI standalone` entry with a shortcut, such as `UI standalone Ctrl+F11 (OptiScaler)`.
+**The panel will not open.** Look for `World ShapeKeySystem 1.2.3` in the log. If there is no log, check the loader, DLL location, and folder permissions. If you see `registered world.shapekeys`, open the panel through the Hub. For standalone use, check the latest `UI standalone` entry with a shortcut, such as `UI standalone Ctrl+F11 (OptiScaler)`.
 
 **The panel opens but the face does not move.** Check the renderer, equipped mod, driver mode, and manual overrides in that order. Then open [Diagnostics](#other-hunters-and-npcs).
 
