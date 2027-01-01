@@ -122,6 +122,8 @@ By default, relative keys with the same name on one actor's outfit share a row a
 
 The first manual edit outside 0–1 shows a notice once per game session. Dragging back into range before release, loading a model, restoring its initial weight or playing a saved preset leaves the notice available. Large weights can cause clipping, inverted faces or shading artifacts.
 
+When loading a model or selecting a key, the panel keeps the chosen scale if the current weight fits. On Normal, 1.75 and −0.75 temporarily use Wide for that key, while 3.25 uses Full. A custom limit of −5 to 5 still applies on Full. Keys covering only part of 0–1 retain their own scale. For relative keys marked 0–1 that store an outlying rest weight, the plugin reads that weight within −10 to 10 and clamps larger magnitudes at the endpoints.
+
 Existing models work without re-export. Only [automatic blinks](#adaptive-expression-correction) can gain extra travel. Other automatic expressions, authored rest weights, custom limits, fixed keys and absolute times keep their original behavior. A linked row uses the combined range. Expand it to adjust an individual 0–1 key when the linked range differs.
 
 Before downgrading, switch **Range** back to **Normal** so older builds can read your UI settings. Move personal presets with unsupported directives (`group+`, `key+`, `track+` or `map+`) out of the preset folder. Remove `extended_range` from `control.txt` if the older build lacks support. Older plugins may clamp saved profile weights to the model range.

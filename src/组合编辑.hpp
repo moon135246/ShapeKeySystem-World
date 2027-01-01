@@ -17,26 +17,42 @@ inline bool committed(HWND bar,UINT code){
 // View only. Keep the global preference separate from the value being
 // displayed. A drag retains its coordinate system until the user commits.
 struct WeightSlider {
-    bool available{};
+    bool available{},tiered{};
     WeightRange original{};
     float displayed{};
     int required{};
     void select(WeightRange bounds,bool relative,float value,bool reveal=true){
         original=bounds;
         available=relative&&bounds.unit();
+        // A custom key can display a narrower scale without granting it
+        // permission to write outside the author's endpoints.
+        tiered=relative&&bounds.low<=0&&bounds.high>=1&&bounds.low>=-10&&bounds.high<=10;
         displayed=value;
         if(reveal){
             required=0;
-            if(available&&bounds.outside(value))required=bounds.expanded(1).outside(value)?2:1;
+            if(tiered&&WeightRange::beyondUnit(value))required=WeightRange{-1,2}.outside(value)?2:1;
         }
     }
-    int scale()const{return available?std::max(required,skin::appearance.weightRange()):0;}
-    WeightRange range()const{return original.expanded(scale());}
-    int ticks()const{return scale()==2?20000:scale()==1?3000:1000;}
+    int scale()const{return tiered?std::max(required,skin::appearance.weightRange()):0;}
+    WeightRange range()const{
+        if(!tiered)return original;
+        auto view=WeightRange{0,1}.expanded(scale());
+        if(available)return view;
+        return {std::max(original.low,view.low),std::min(original.high,view.high)};
+    }
+    int ticks()const{
+        auto [lo,hi]=range();
+        return tiered?int(std::lround((hi-lo)*1000)):1000;
+    }
     float read(HWND bar)const{
         int pos=int(SendMessageW(bar,TBM_GETPOS,0,0));
-        if(scale())return float(pos+(scale()==1?-1000:-10000))/1000;
-        return std::lerp(original.low,original.high,float(pos)/1000);
+        auto [lo,hi]=range();
+        int n=ticks();
+        if(pos<=0)return lo;
+        if(pos>=n)return hi;
+        if(tiered&&lo*1000==std::round(lo*1000)&&hi*1000==std::round(hi*1000))
+            return float(pos+int(lo*1000))/1000;
+        return std::lerp(lo,hi,float(pos)/n);
     }
     void show(HWND bar)const{
         if(GetCapture()==bar)return;

@@ -74,8 +74,8 @@ void extendedLeaseTest(){
     std::cout<<"PASS ABI 1 extended direct edit, mixed batch, bounds, claims, takeover, renewal, fade and release\n";
 }
 
-// A unit relative key may extrapolate on explicit edits. Neither an exported
-// rest, a legacy preset, nor an automatic signal is such an edit.
+// Relative rests and explicit edits may extrapolate. Regular signal and
+// legacy preset endpoints keep their old limits.
 void rangeTest(const fs::path& out){
     extendedLeaseTest();
     InputPose input;input.mode="manual";
@@ -104,11 +104,39 @@ void rangeTest(const fs::path& out){
                 check(actual==m.neutral,"extension unmuted an inactive key");
             }
         }
+        for(float v:{-.75f,1.75f,-3.25f,3.25f,-12.f,12.f}){
+            k.value=v;k.mute=0;
+            float expected=std::clamp(v,-10.f,10.f);
+            auto rest=resolvePose(input,nullptr,{},0,&m);
+            check(initialWeight(k)==expected&&rest.weight(k)==expected&&
+                  meter.read(rest.weights,rest.enabled,rest.extended)==expected,"signed MOD3 rest or mirror");
+            VertexKeys cached;
+            for(auto cache:{&cached,static_cast<VertexKeys*>(nullptr)}){
+                Bytes vb;evaluateInto(vb,m,{},0,nullptr,cache);
+                check(at<float>(vb,0)==expected,"signed MOD3 vertex or sparse index");
+                k.mute=1;evaluateInto(vb,m,{},0,nullptr,cache);
+                check(vb==m.neutral&&initialWeight(k)==0,"muted rest became active");
+                k.mute=0;
+            }
+            InputPose autoPose;autoPose.mode="auto";autoPose.base[k.name]=0;autoPose.automatic[k.name]=SmileL;
+            auto neutral=resolvePose(autoPose,nullptr,{},0,&m);
+            check(neutral.weight(k)==expected,"automatic neutral clipped rest");
+            autoPose.base[k.name]=.5f;
+            auto mid=resolvePose(autoPose,nullptr,{},0,&m);
+            check(mid.weight(k)==(expected>1?expected:std::lerp(expected,1.f,.5f)),"automatic rest displacement");
+            RowSettings manual;manual.manual[k.name]=0;
+            check(resolvePose(input,&manual,{},0,&m).weight(k)==0&&resolvePose(input,nullptr,{},0,&m).weight(k)==expected,
+                  "manual zero and follow over signed rest");
+        }
         k.high=.5f;
+        check(initialWeight(k)==.5f,"custom initial limit");
+        k.value=-2;check(initialWeight(k)==0,"custom initial lower limit");
+        k.value=0;
         RowPose custom;custom.setManual("shape",-2);check(custom.weight(k)==0,"custom lower limit");
         custom.setManual("shape",3);check(custom.weight(k)==.5f,"custom upper limit");
         k.low=k.high;check(custom.weight(k)==.5f,"locked key");
     }
+    std::cout<<"PASS signed MOD3 rest, cache, mirror, auto composition, follow and custom bounds\n";
     auto model=std::make_shared<Model>();
     for(int i=0;i<3;i++){
         auto& m=model->meshes.emplace_back(decodeModel(triangle(true,"shape")).meshes.front());

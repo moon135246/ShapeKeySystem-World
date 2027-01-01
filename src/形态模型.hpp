@@ -210,8 +210,8 @@ using Weights=std::map<std::string,float>;
 // Leave the per-pose tree unallocated on the normal automatic path.
 using ExtendedKeys=std::optional<std::set<std::string>>;
 // A 0..1 relative key carries a unit displacement, even on older exports.
-// Only explicit edits can extrapolate it. Preserve authored limits, locked
-// keys, defaults and absolute evaluation times.
+// Explicit edits and an authored rest may extrapolate that displacement.
+// Custom ranges, locked keys and absolute evaluation times remain separate.
 struct WeightRange {
     float low,high;
     static bool beyondUnit(float v){return v<0||v>1;}
@@ -287,13 +287,18 @@ inline void finish(Bytes& vb,const Mesh& m,const std::vector<Vec3>& offsets){
     }
 }
 }
+// Relative keys only. A file may store a signed rest with the default
+// slider endpoints. Do not widen those endpoints for ordinary drivers.
+inline float relativeRest(const Key& k){
+    return WeightRange{k.low,k.high}.limit(k.value,true);
+}
 inline float initialWeight(const Key& k){
-    return k.mute?0.f:std::clamp(k.value,k.low,k.high);
+    return k.mute?0.f:relativeRest(k);
 }
 inline float effectiveWeight(const Key& k,const Weights& weights,const std::set<std::string>* enabled,const ExtendedKeys& extended={}){
     if(k.mute&&(!enabled||!enabled->contains(k.name)))return 0;
     auto it=weights.find(k.name);
-    return it==weights.end()?std::clamp(k.value,k.low,k.high):WeightRange{k.low,k.high}.resolve(k.name,it->second,extended);
+    return it==weights.end()?relativeRest(k):WeightRange{k.low,k.high}.resolve(k.name,it->second,extended);
 }
 // Owned by one Region for the lifetime of its immutable mesh. Cache the
 // selection in file order, never a pointer into a transient weight map.
@@ -322,7 +327,7 @@ struct VertexKeys {
                 const auto it=std::lower_bound(names.begin(),names.end(),k.name);
                 if(it!=names.end()&&*it==k.name)keys.push_back({i,int(it-names.begin())});
                 // Enabled can unmute a nonzero default without a named weight.
-                else if(std::clamp(k.value,k.low,k.high)!=0)keys.push_back({i,-1});
+                else if(relativeRest(k)!=0)keys.push_back({i,-1});
             }
             source=&m;
         }
@@ -353,7 +358,7 @@ inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float ti
             for(auto e:index->keys){
                 const auto& k=m.keys[e.key];
                 if(k.mute&&(!enabled||!enabled->contains(k.name)))continue;
-                relative(k,e.value<0?std::clamp(k.value,k.low,k.high):WeightRange{k.low,k.high}.resolve(k.name,index->values[e.value],extended));
+                relative(k,e.value<0?relativeRest(k):WeightRange{k.low,k.high}.resolve(k.name,index->values[e.value],extended));
             }
         }else for(size_t i=1;i<m.keys.size();++i){
             const auto& k=m.keys[i];

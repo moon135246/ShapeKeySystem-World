@@ -405,6 +405,10 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
                 }
                 if(!opposing)opposing.emplace(input.signals,input.available);
                 it->second=expression::compose(k,it->second,opposing->amount(ch),expression::automaticLimit(ch,control));
+                // Only the authored component may lie outside the automatic
+                // endpoints. Do not opt unrelated inputs into extended range.
+                if(WeightRange{k.low,k.high}.unit()&&WeightRange::beyondUnit(k.value))
+                    out.allowExtension(k.name,it->second);
             }
         }
     }

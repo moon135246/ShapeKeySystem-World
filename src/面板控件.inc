@@ -295,13 +295,16 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
         fill(dc,track,tone.edge);auto used=track;used.right=std::clamp(x,int(track.left),int(track.right));
         int ticks=int(SendMessageW(control,TBM_GETRANGEMAX,0,0));
         bool outside=false;
-        if(id!=BlinkScale&&ticks>1000){
+        const auto* bar=id==Slider?&weightSlider:!tools?nullptr:
+            id==studio::Weight?&tools->slider:id==studio::Inputs?&tools->groupSlider:nullptr;
+        if(bar&&ticks>1000){
             // Signed distance from neutral. Reference strokes mark 0 and 1.
-            int zero=ticks==3000?1000:10000;
+            auto [lo,hi]=bar->range();
+            int zero=int(std::lround(-lo*1000)),one=int(std::lround((1-lo)*1000));
             int pos=int(SendMessageW(control,TBM_GETPOS,0,0));
-            outside=pos<zero||pos>zero+1000;
+            outside=pos<zero||pos>one;
             auto tick=[&](int p){return track.left+MulDiv(track.right-track.left,p,ticks);};
-            int a=tick(zero),b=tick(zero+1000);
+            int a=tick(zero),b=tick(one);
             if(enabled){
                 fill(dc,{track.left,track.top,a,track.bottom},outsideTrack());
                 fill(dc,{b,track.top,track.right,track.bottom},outsideTrack());
@@ -310,7 +313,7 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
             if(used.left>used.right)std::swap(used.left,used.right);
             if(enabled){
                 fill(dc,used,outside?outsideInk():tone.brass);
-                if(pos>zero+1000)fill(dc,{a,track.top,b,track.bottom},tone.brass);
+                if(pos>one)fill(dc,{a,track.top,b,track.bottom},tone.brass);
             }
             for(int tx:{a,b})line(dc,tx,cy-px(6),tx,cy+px(5),tone.muted);
         }else if(enabled)fill(dc,used,tone.brass);

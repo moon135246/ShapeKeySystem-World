@@ -149,7 +149,8 @@ void run(std::wstring_view first){
     check(!filtered.empty(),"keys");
     if(!first.empty()){
         chooseRange(2);
-        check(!weightSlider.available&&ticks(h(Slider))==1000,"author bounds changed");
+        check(!weightSlider.available&&weightSlider.range().low==-1&&weightSlider.range().high==2,
+              "author bounds changed");
         chooseRange(0);
         check(!rangeAlertShown&&label(h(Value))==L"1.250","exported rest consumed notice or lost weight");
         auto& db=combo::service();db.running=true;
@@ -225,6 +226,21 @@ void run(std::wstring_view first){
     check(!h(RangeAlert)&&edited()->manual.at(rangeKey)==-.625f&&label(h(Value))==L"-0.625","precise input or repeated notice");
     chooseRange(2);moveSlider(0,-10);moveSlider(20000,10);
     linked::WeightSlider bound;
+    for(int pref:{0,1,2}){
+        chooseRange(pref);
+        for(float v:{-3.25f,-1.f,-.75f,0.f,.5f,1.f,1.75f,2.f,3.25f}){
+            bound.select({0,1},true,v);
+            int needed=v<-1||v>2?2:v<0||v>1?1:0;
+            check(bound.scale()==std::max(pref,needed)&&!bound.range().outside(v)&&sel(ScaleRange)==pref,
+                  "rest did not use the smallest sufficient tier");
+        }
+        bound.select({-.25f,1.125f},true,1.125f);
+        check(!bound.available&&bound.range().low==-.25f&&bound.range().high==1.125f,"author ceiling widened");
+        bound.select({-2,2},true,.25f);
+        check(bound.range().low==(pref==2?-2:pref==1?-1:0)&&bound.range().high==(pref?2:1),"unneeded expansion");
+        bound.select({-.8f,-.2f},true,-.3f);
+        check(bound.range().low==-.8f&&bound.range().high==-.2f,"negative-only key changed");
+    }
     bound.select({0,1},false,.5f);check(bound.scale()==0,"absolute time widened");
     bound.select({.3f,.3f},true,.3f);check(bound.scale()==0,"locked key widened");
     chooseRange(0);check(weightSlider.scale()==2&&edited()->manual.at(rangeKey)==10,"range switch clamped weight");
