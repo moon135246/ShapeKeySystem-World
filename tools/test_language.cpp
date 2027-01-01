@@ -215,7 +215,7 @@ void run(std::wstring_view first){
     check(visible(ScaleRange)&&sel(ScaleRange)==0&&SendMessageW(h(ScaleRange),CB_GETCOUNT,0,0)==3,"advanced ranges");
     if(first.empty()){
         checkRangeText();chooseGain(GainMouth);
-        check(label(h(BlinkPeak))==L"默认 70%"&&label(h(BlinkLabel))==L"70%"&&!IsWindowEnabled(h(BlinkDefault))&&
+        check(label(h(BlinkPeak))==L"默认 80%"&&label(h(BlinkLabel))==L"80%"&&!IsWindowEnabled(h(BlinkDefault))&&
               !IsWindowEnabled(h(ResetGains))&&!state.dirty&&state.onDisk.empty(),"fresh mouth UI");
         snapshot(L"advanced-zh.png");chooseGain(GainBlink);
         dialogs::path=(home.parent_path()/("share-"+std::to_string(GetTickCount64())+".txt")).wstring();
@@ -251,21 +251,21 @@ void run(std::wstring_view first){
                   IsWindowEnabled(h(ResetGains)),"single reset should keep custom state");
             chooseGain(GainCorner);slideGain(83);chooseGain(GainMouth);slideGain(100);
             check(IsWindowEnabled(h(BlinkDefault))&&IsWindowEnabled(h(ResetGains))&&label(h(BlinkLabel))==L"100%"&&
-                  label(h(BlinkPeak))==L"默认 70%"&&label(h(RoleFile)).ends_with(L"自定强度"),"mouth at explicit 100");
+                  label(h(BlinkPeak))==L"默认 80%"&&label(h(RoleFile)).ends_with(L"自定强度"),"mouth at explicit 100");
             snapshot(L"strength-custom-zh.png");
             clickButton(BlinkDefault);
-            check(current->percent(GainMouth)==70&&current->percent(GainCorner)==83&&!IsWindowEnabled(h(BlinkDefault)),
+            check(current->percent(GainMouth)==80&&current->percent(GainCorner)==83&&!IsWindowEnabled(h(BlinkDefault)),
                   "single reset changed the wrong gains");
             clickButton(Save);
             const auto previous=state.onDisk;
             clickButton(ResetGains);
-            check(state.dirty&&state.onDisk==previous&&current->percent(GainMouth)==70&&current->percent(GainCorner)==50&&
+            check(state.dirty&&state.onDisk==previous&&current->percent(GainMouth)==80&&current->percent(GainCorner)==50&&
                   !IsWindowEnabled(h(ResetGains))&&label(h(RoleFile)).ends_with(L"默认强度"),"all reset or premature write");
             clickButton(Save);
             Profile restarted;roles::Files disk;roles::load(state.file,disk,restarted);
-            check(restarted.customGains.empty()&&restarted.strengths("arkit")==Strengths{100,100,100,100,70,50}&&
+            check(restarted.customGains.empty()&&restarted.strengths("arkit")==Strengths{100,100,100,100,80,50}&&
                   disk.at("arkit").find("strengths default\n")!=std::string::npos,"reset did not survive restart");
-            std::cout<<"PASS default 70/50, explicit 100, single vs all resets, custom marker, save and restart\n";
+            std::cout<<"PASS default 80/50, explicit 100, single vs all resets, custom marker, save and restart\n";
             std::cout<<"PASS role controls, cancel, preview, stale confirmation, save and reset\n";
         }
         auto revision=state.revision;
@@ -588,7 +588,7 @@ void run(std::wstring_view first){
     chooseGain(GainMouth);slideGain(85);
     checkRangeText();snapshot(L"hub-small-advanced.png");
     notifyPage(WPH_LANG_ZH);snapshot(L"hub-small-advanced-zh.png");checkRangeText();
-    clickButton(ResetGains);check(current->percent(GainMouth)==70&&
+    clickButton(ResetGains);check(current->percent(GainMouth)==80&&
         current->percent(GainCorner)==50&&!IsWindowEnabled(h(ResetGains)),"Hub reset");
     for(int scale:{96,120,144,168,192}){
         SetWindowPos(viewport,nullptr,0,0,MulDiv(624,scale,96),MulDiv(644,scale,96),SWP_NOZORDER|SWP_NOACTIVATE);

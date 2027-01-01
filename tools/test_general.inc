@@ -1,5 +1,5 @@
 void strengthDefaultsTest(){
-    constexpr Strengths normal{100,100,100,100,70,50};
+    constexpr Strengths normal{100,100,100,100,80,50};
     for(auto& t:catalog::templates){
         Profile p;p.blinkScope=t.id;
         check(p.strengths(t.id)==normal&&p.customGains.empty(),"incorrect named defaults");
@@ -10,24 +10,24 @@ void strengthDefaultsTest(){
         regionalSignals(p.strengths(p.blinkScope),x,{},w);
         for(int ch=0;ch<SignalCount;++ch){
             int part=signalRegion(ch);
-            float expected=part==GainMouth?.14f:part==GainCorner?.1f:.2f;
+            float expected=part==GainMouth?.16f:part==GainCorner?.1f:.2f;
             check(std::abs(x.signals[ch]-expected)<1.e-6f,"wrong regional default multiplier");
         }
-        check(std::abs(w.at("mouth")-.56f)<1.e-6f&&std::abs(w.at("corner")-.3f)<1.e-6f&&w.at("manual")==1.3f,
+        check(std::abs(w.at("mouth")-.64f)<1.e-6f&&std::abs(w.at("corner")-.3f)<1.e-6f&&w.at("manual")==1.3f,
               "inherited auto or manual changed");
         RawFace raw;raw.set(Open,1.3f);raw.set(SmileL,.4f);raw.set(BlinkR,.5f);
         auto reference=raw;Profile old;old.blinkScope=t.id;old.customGains.emplace(t.id,legacyStrengths);
         InputPose plain,scaled;Weights unused;
         automaticSignals(raw,nullptr,p,{},scaled,unused);automaticSignals(reference,nullptr,old,{},plain,unused);
         check(plain.signals[Open]>0&&plain.signals[SmileL]>0&&scaled.signals[BlinkR]==plain.signals[BlinkR]&&
-              std::abs(scaled.signals[Open]-.7f*plain.signals[Open])<1.e-6f&&
+              std::abs(scaled.signals[Open]-.8f*plain.signals[Open])<1.e-6f&&
               std::abs(scaled.signals[SmileL]-.5f*plain.signals[SmileL])<1.e-6f,"automatic gains must apply once");
         p.setBlink(t.id,140);
-        check(p.customGains.at(t.id)==Strengths{140,100,100,100,70,50},"first edit used obsolete defaults");
+        check(p.customGains.at(t.id)==Strengths{140,100,100,100,80,50},"first edit used obsolete defaults");
         p.resetStrengths(t.id);check(p.strengths(t.id)==normal&&p.customGains.empty(),"reset failed");
     }
     for(auto id:{"@mixed","@custom",""})check(defaultStrengths(id)==legacyStrengths,"unnamed defaults changed");
-    std::cout<<"PASS 19 named defaults, automatic mouth 70%, corners 50%, first edit, inherited signals, mixed/custom and manual isolation\n";
+    std::cout<<"PASS 19 named defaults, automatic mouth 80%, corners 50%, first edit, inherited signals, mixed/custom and manual isolation\n";
 }
 void regionalTest(const fs::path& out){
     strengthDefaultsTest();

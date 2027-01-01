@@ -49,7 +49,7 @@ using Strengths=std::array<int,GainCount>;
 inline constexpr Strengths legacyStrengths{100,100,100,100,100,100};
 inline constexpr auto roleStrengths=[]{
     std::array<Strengths,std::size(catalog::templates)> values{};
-    for(auto& s:values)s={100,100,100,100,70,50};
+    for(auto& s:values)s={100,100,100,100,80,50};
     return values;
 }();
 inline const Strengths& defaultStrengths(std::string_view id){

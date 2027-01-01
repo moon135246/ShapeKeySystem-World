@@ -60,9 +60,9 @@ Tool tabs store combined presets separately from the profiles saved with **Expre
 
 Open **Expression → Advanced**. In the strength dropdown, choose **Brows**, **Eye opening** (including squints), **Gaze**, **Mouth**, or **Lip corners**, then move the slider. Each ranges from **0% to 200%**. **Blink** ranges from **50% to 450%**. Actors using the same profile share its strengths.
 
-In this development build, the 19 named profiles start at **70% Mouth** and **50% Lip corners**. Blink, brows, eye opening and gaze start at 100%. Mixed and custom profiles still start at 100% for all six controls. The published 1.2.4 build defaults to 100% for all six.
+In this development build, the 19 named profiles start at **80% Mouth** and **50% Lip corners**. Blink, brows, eye opening and gaze start at 100%. Mixed and custom profiles still start at 100% for all six controls. The published 1.2.4 build defaults to 100% for all six.
 
-- **Default** or **Custom** next to the filename shows which settings are in use. Editing any strength stores all six together, including values you set to 100%.
+- **Default** or **Custom** next to the filename shows which settings are in use. When upgrading from the previous development build, profiles on Default switch to 80% / 50%. Custom or imported 70% / 50% values stay intact. Editing any strength stores all six together, including values you set to 100%.
 - **Reset** restores only the selected strength. **Reset all gains** restores all six defaults for the current profile. Bindings, manual weights, motion cues, presets and other profiles stay intact. Preview the changes, then click **Save** to keep them.
 
 Reduce **Mouth** for smaller jaw and vowel movements. Reduce **Lip corners** for subtler smiles and frowns. Fine eyelid movements still depend on how far the eyes close. The upward gaze limit still applies.
