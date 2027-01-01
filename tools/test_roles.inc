@@ -49,7 +49,7 @@ void roleTest(const fs::path& out){
     check(shinano.profile.rows.size()==2&&shinano.profile.rows.at(clock).time==0&&
           shinano.profile.rows.at(face).manual==first.manual&&shinano.profile.rows.at(face).bindings==first.bindings&&
           shinano.profile.rows.at(face).tongueCue->frame==23.75f&&shinano.profile.masters.empty()&&
-          shinano.profile.mode.empty()&&shinano.profile.blink.size()==1,"role file boundaries");
+          shinano.profile.mode.empty()&&shinano.profile.customGains.size()==1,"role file boundaries");
     auto local=r::decode(files.at(r::shared));
     check(local.profile.masters==active.masters&&local.profile.mode==active.mode&&local.profile.rows.size()==2&&
           local.profile.rows.contains({"pl/offline",4}),"compatibility records");
@@ -65,6 +65,16 @@ void roleTest(const fs::path& out){
     for(int i=0;i<GainCount;++i)check(outfitDefaults(saved,a,{}).percent(i)==100,"legacy value resurrected");
     check(outfitDefaults(saved,b,{}).blinkPercent()==209&&outfitDefaults(saved,b,{},false).blinkPercent()==209,
           "shared role gain or remount");
+    check(saved.customGains.at("shinano")==legacyStrengths&&files.at("shinano").find("strengths custom\n")!=std::string::npos,
+          "explicit six 100s lost");
+    auto follow=saved;follow.resetStrengths("shinano");
+    r::save(path,files,saved,follow);r::load(path,files,saved);
+    check(!saved.customGains.contains("shinano")&&saved.strengths("shinano")==Strengths{100,100,100,100,70,50}&&
+          files.at("shinano").find("strengths default\n")!=std::string::npos,"all reset resurrected old values");
+    check(saved.mode==active.mode&&saved.masters==active.masters&&saved.rows.at(face).bindings==first.bindings&&
+          saved.rows.at(face).manual==first.manual&&saved.rows.at(face).tongueCue->frame==23.75f&&
+          saved.rows.at(clock).time==0&&r::read(path)==raw,"reset touched mesh or global fields");
+    for(auto& [id,bytes]:before)if(id!="shinano")check(files.at(id)==bytes,"reset touched another profile");
     auto remount=outfitDefaults(saved,outfit("pl/test","shinano",5),{});
     check(remount.rows.at({"pl/test",5}).manual==first.manual,"unique signature remount");
     auto mismatch=outfitDefaults(saved,outfit("pl/test","shinano",0,15),{});
@@ -82,6 +92,10 @@ void roleTest(const fs::path& out){
         for(int boot=0;boot<2;boot++){
             Profile p;r::Files disk;r::load(old,disk,p);
             check(r::legacyText(p)==expected&&r::read(old)==text,"legacy version or CRLF");
+            const Strengths normal{100,100,100,100,70,50};
+            check(p.strengths("shinano")==(v<3?normal:Strengths{165,100,100,100,100,100})&&
+                  p.strengths("mizuki")==(v<5?normal:Strengths{100,100,20,100,100,100})&&
+                  p.strengths("maya")==normal,"missing legacy values picked up new defaults");
             check(outfitDefaults(p,a,{}).rows.at(face).manual.at("eye_close_R")==0,"compatible unsigned row");
             check(outfitDefaults(p,outfit("pl/test","mizuki"),{}).rows.at(face).manual.empty(),"wrong unsigned row");
         }
@@ -94,8 +108,122 @@ void roleTest(const fs::path& out){
     r::save(clean,storage,empty,single);
     check(storage.size()==1&&storage.contains("shinano"),"created unnecessary scopes");
     r::save(clean,storage,single,empty);
-    r::load(clean,storage,single);check(single.regional.empty(),"gains-only reset");
+    r::load(clean,storage,single);check(single.customGains.empty(),"gains-only reset");
     std::cout<<"PASS v1-v5 x two boots, exact CRLF backups, unsigned matching, fresh install and on-demand files\n";
+    {
+        constexpr Strengths normal{100,100,100,100,70,50};
+        auto old=legacy("partial");
+        const std::string input="WorldShapeKeys 5\nmode \"manual\"\n"
+            "blink \"mizuki\" 150\ngain \"shinano\" corner 30\ngain \"maya\" mouth 0\n"
+            "gain \"manuka\" mouth 85\ngain \"manuka\" corner 60\n"
+            "gain \"airi\" mouth 100\ngain \"airi\" corner 100\n"
+            "gain \"mmd\" brow 22\ngain \"mmd\" brow 100\n"
+            "gain \"@custom\" gaze 190\ngain \"@mixed\" mouth 20\n";
+        r::publish(old,input);
+        Profile p;r::Files disk;
+        for(int boot=0;boot<2;++boot){
+            r::load(old,disk,p);
+            check(p.customGains.size()==6&&p.strengths("mizuki")==Strengths{150,100,100,100,100,100}&&
+                  p.strengths("shinano")==Strengths{100,100,100,100,100,30}&&
+                  p.strengths("maya")==Strengths{100,100,100,100,0,100}&&
+                  p.strengths("manuka")==Strengths{100,100,100,100,85,60},"partial legacy settings changed");
+            check(p.strengths("mmd")==normal&&p.strengths("airi")==normal&&p.strengths("arkit")==normal&&
+                  p.strengths("@mixed")[GainMouth]==20&&p.strengths("@custom")[GainGaze]==190&&
+                  !disk.contains("airi")&&!disk.contains("mmd"),"legacy default or ambiguous scope misclassified");
+            check(outfitDefaults(p,b,{},false).strengths("mizuki")==p.strengths("mizuki"),"peer strengths");
+        }
+        auto edited=p;edited.setPercent("mizuki",GainMouth,70);
+        r::save(old,disk,p,edited);r::load(old,disk,p);
+        check(p.strengths("mizuki")==Strengths{150,100,100,100,70,100},"single reset changed another part");
+        edited=p;edited.resetStrengths("mizuki");r::save(old,disk,p,edited);r::load(old,disk,p);
+        check(p.strengths("mizuki")==normal&&p.strengths("shinano")[GainCorner]==30&&
+              disk.at("mizuki").find("strengths default\n")!=std::string::npos&&r::read(old)==input&&
+              r::read(old.wstring()+L".before-split.bak")==input,"default record or legacy backup lost");
+        std::cout<<"PASS partial v5 across two boots, blink-only, corner-only, zero, all-100, single and all resets\n";
+    }
+    {
+        auto old=legacy("role1");auto splitDir=old.parent_path()/L"profiles";fs::create_directories(splitDir);
+        // Independent wire fixtures, without the new encoder.
+        auto literal=[](std::string id,int blink){
+            return r::seal("WorldShapeKeys Role 1\nscope "+id+" gains\nblink "+std::to_string(blink)+
+                           "\nbrow 100\neye 100\ngaze 100\nmouth 100\ncorner 100\n");
+        };
+        auto plain=literal("shinano",100),tuned=literal("mizuki",150);
+        r::publish(splitDir/L"shinano.txt",plain);r::publish(splitDir/L"mizuki.txt",tuned);
+        Profile p;r::Files disk;r::load(old,disk,p);r::save(old,disk,p,p);
+        check(p.strengths("shinano")==Strengths{100,100,100,100,70,50}&&
+              p.strengths("mizuki")==Strengths{150,100,100,100,100,100}&&
+              disk.at("shinano")==plain&&disk.at("mizuki")==tuned,"Role 1 local load or gratuitous rewrite");
+        auto resolved=outfitDefaults(p,a,{});
+        for(bool full:{false,true}){
+            auto exported=r::share(resolved,a,full);
+            auto bytes=r::encode(exported.id,exported.profile,full);
+            check(bytes.starts_with("WorldShapeKeys Role 2\n")&&bytes.find("strengths custom\n")!=std::string::npos&&
+                  bytes.find("mouth 70\ncorner 50\n")!=std::string::npos,"export failed to freeze defaults");
+            auto imported=r::preview(p,resolved,a,r::decode(bytes));
+            check(imported.customGains.at("shinano")==resolved.strengths("shinano")&&
+                  imported.customGains.at("mizuki")==p.customGains.at("mizuki"),"import did not retain exact strengths");
+        }
+        auto imported=r::preview(p,resolved,a,r::decode(plain));
+        r::save(old,disk,p,imported);r::load(old,disk,p);
+        auto backup=splitDir/("shinano.txt.role1-"+std::to_string(r::checksum(plain))+".bak");
+        check(p.customGains.at("shinano")==legacyStrengths&&disk.at("mizuki")==tuned&&
+              disk.at("shinano").find("strengths custom\n")!=std::string::npos&&r::read(backup)==plain,
+              "Role 1 import of explicit 100s or backup");
+        auto fresh=p;fresh.resetStrengths("shinano");
+        r::save(old,disk,p,fresh);r::load(old,disk,p);
+        check(!p.customGains.contains("shinano")&&p.strengths("shinano")[GainMouth]==70&&
+              r::read(backup)==plain&&disk.at("mizuki")==tuned,"Role 2 reset or unrelated file changed");
+        auto defaults=r::decode(disk.at("shinano"));
+        check(r::preview(p,resolved,a,defaults).customGains.at("shinano")==p.strengths("shinano"),
+              "explicit default import should pin resolved values");
+        for(auto invalid:{"strengths mystery\n","strengths default\nmouth 80\n","strengths custom\nblink 99\n",
+                          "strengths custom\nblink 100\nbrow 100\neye 100\ngaze 100\nmouth 201\ncorner 40\n"}){
+            auto bad=r::seal(std::string("WorldShapeKeys Role 2\nscope shinano gains\n")+invalid);
+            rejects([&]{r::decode(bad);},"accepted malformed Role 2");
+        }
+        std::cout<<"PASS Role 1 local vs explicit import, untouched files, verified backup, Role 2 custom 100s and sharing scopes\n";
+    }
+    {
+        // Reproduce the previous development build's full two-role save,
+        // including a completed migration and an interrupted Role 1 edit.
+        auto old=legacy("full-role1"),folder=old.parent_path()/L"profiles";
+        fs::create_directories(folder);
+        auto legacySave=active;
+        legacySave.customGains.at("shinano")=legacyStrengths;
+        legacySave.customGains.at("mizuki")={209,100,100,100,100,100};
+        r::Files prior;
+        for(auto& [id,part]:r::split(legacySave)){
+            prior[id]=r::encode(id,part,id==r::shared||!part.rows.empty(),true);
+            r::publish(r::file(folder,id),prior[id]);
+        }
+        auto plain=prior.at("shinano"),tuned=prior.at("mizuki");
+        auto source=legacySave;source.customGains.at("shinano")={125,126,127,128,129,130};
+        auto input=r::legacyText(source);
+        r::publish(old,input);r::publish(old.wstring()+L".before-split.bak",input);
+        auto receipt=r::seal("WorldShapeKeys Migration 1\nsource profiles.txt "+std::to_string(input.size())+
+                             " bytes CRC32 "+std::to_string(r::checksum(input))+"\nbackup profiles.txt.before-split.bak\n"
+                             "created @custom.txt\ncreated @mixed.txt\ncreated _shared.txt\ncreated mizuki.txt\ncreated shinano.txt\n");
+        r::publish(folder/r::receipt,receipt);
+        r::publish(folder/r::pending,r::journal({{"shinano",{r::encode("shinano",r::split(source).at("shinano"),true,true),plain}}},{}));
+        r::Files disk;Profile p;
+        r::load(old,disk,p);r::save(old,disk,p,p);
+        check(!fs::exists(folder/r::pending)&&disk==prior&&p.strengths("shinano")==Strengths{100,100,100,100,70,50}&&
+              p.strengths("mizuki")==Strengths{209,100,100,100,100,100},"full Role 1 recovery or precedence");
+        auto next=p;next.setPercent("shinano",GainMouth,80);
+        auto backup=folder/("shinano.txt.role1-"+std::to_string(r::checksum(plain))+".bak");
+        r::publish(backup,"unrelated backup");
+        rejects([&]{r::save(old,disk,p,next);},"overwrote conflicting Role 1 backup");
+        check(r::scan(folder)==prior&&r::read(backup)=="unrelated backup"&&!fs::exists(folder/r::pending),
+              "failed backup changed live roles");
+        fs::rename(backup,folder/"conflict.bak");
+        r::save(old,disk,p,next);r::load(old,disk,p);
+        check(r::read(backup)==plain&&disk.at("mizuki")==tuned&&r::read(old)==input&&r::read(folder/r::receipt)==receipt&&
+              p.strengths("shinano")==Strengths{100,100,100,100,80,50}&&p.rows.at(face).manual==first.manual&&
+              p.rows.at(face).bindings==first.bindings&&p.rows.at(face).tongueCue->frame==23.75f&&
+              p.rows.at(clock).time==0&&p.masters==active.masters,"full Role 1 upgrade changed other settings");
+        std::cout<<"PASS full Role 1 journal replay, precedence, backup collision, first edit, bindings, manual, time and tongue\n";
+    }
     auto same=outfit("pl/common","endfield");
     auto current=same.rows.front().id;
     int ar=catalog::templateIndex("arkit"),ef=catalog::templateIndex("endfield");
@@ -138,8 +266,7 @@ void roleTest(const fs::path& out){
         auto doc=r::decode(data);
         auto target=saved;target.rows.at(face).manual["mouth_a1"]=-.35f;target.rows.at(face).bindings["eye_close_L"]=Open;
         auto merged=r::preview(target,outfitDefaults(target,a,{}),a,doc);
-        check(merged.mode==target.mode&&merged.masters==target.masters&&merged.blink==active.blink&&
-              merged.regional==active.regional&&merged.rows.at(second).bindings==target.rows.at(second).bindings&&
+        check(merged.mode==target.mode&&merged.masters==target.masters&&merged.customGains==active.customGains&&merged.rows.at(second).bindings==target.rows.at(second).bindings&&
               merged.rows.at(face).manual==(full?first.manual:target.rows.at(face).manual)&&
               merged.rows.at(face).bindings==(full?first.bindings:target.rows.at(face).bindings),"import boundaries");
         rejects([&]{r::preview(saved,other,b,doc);},"cross-role import");
@@ -166,7 +293,7 @@ void roleTest(const fs::path& out){
     Profile prefer;prefer.setBlink("shinano",432);auto existing=r::packed("shinano",prefer);
     r::publish(folder/L"shinano.txt",existing);
     r::load(conflict,storage,single);
-    check(single.blink.at("shinano")==432&&single.blink.at("mizuki")==209&&single.rows.at(face).manual==first.manual&&
+    check(single.strengths("shinano")[GainBlink]==432&&single.strengths("mizuki")[GainBlink]==209&&single.rows.at(face).manual==first.manual&&
           storage.at("shinano")==existing&&r::read(folder/r::receipt).find("conflict shinano")!=std::string::npos,
           "preinstalled profile or legacy pin lost");
     auto coexist=legacy("coexist");
@@ -208,12 +335,12 @@ void roleTest(const fs::path& out){
     rejects([&]{r::save(crash,storage,single,next);},"locked destination not detected");
     CloseHandle(block);
     check(fs::exists(d/r::pending)&&r::read(d/L"shinano.txt")==before.at("shinano"),"no recovery intent");
-    r::load(crash,storage,single);check(single.blink==next.blink&&!fs::exists(d/r::pending),"failed save recovery");
+    r::load(crash,storage,single);check(single.customGains==next.customGains&&!fs::exists(d/r::pending),"failed save recovery");
     auto foreign=d/L"mizuki.txt";
     r::publish(foreign,"foreign",r::read(foreign));
     rejects([&]{r::save(crash,storage,single,next);},"external edit overwritten");
     rejects([&]{r::load(crash,storage,single);},"corrupt role accepted");
-    check(single.blink.at("shinano")==115&&single.mode=="motion","damage disabled unaffected profiles");
+    check(single.strengths("shinano")[GainBlink]==115&&single.mode=="motion","damage disabled unaffected profiles");
     check(r::read(foreign)=="foreign"&&r::read(crash)==raw,"corrupt role overwritten");
     auto bad=legacy("bad");
     for(auto text:{"WorldShapeKeys 9\n","WorldShapeKeys 5\nmesh \"broken\"","WorldShapeKeys 5\ngain \"shinano\" eye 209\n"}){

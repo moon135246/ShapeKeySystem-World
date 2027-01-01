@@ -28,10 +28,10 @@ constexpr int signalRegion(int ch){
        (ch>=UpperLipL&&ch<=RollBottomR)||(ch>=FunnelL&&ch<=PuckerR)||(ch>=LipUp&&ch<=ChinUp))return GainMouth;
     return -1;
 }
-inline void regionalSignals(const Profile& p,InputPose& input,const Control& cfg,Weights& inherited){
-    if(p.regional.empty())return;
+inline void regionalSignals(const Strengths& values,InputPose& input,const Control& cfg,Weights& inherited){
+    if(values==legacyStrengths)return;
     std::array<float,GainCount> gains{};
-    for(int i=GainBrow;i<GainCount;++i)gains[i]=float(p.percent(i))/100.f;
+    for(int i=GainBrow;i<GainCount;++i)gains[i]=float(values[i])/100.f;
     auto& s=input.signals;
     FaceMask explicitRange;
     for(auto& b:cfg.signals)explicitRange.set(b.channel);
@@ -76,10 +76,11 @@ inline void automaticSignals(RawFace& raw,const RawFace* original,const Profile&
             old[b.channel]=faceWeight(legacy.value[b.channel],b.zero,b.full);
         deriveSignals(legacy,old);
     }
+    const auto& values=profile.strengths(profile.blinkScope);
     auto normalize=[&](int begin,int end){
         for(int i=begin;i<end;++i)if(raw.valid[i]){
             auto v=defaultSignalWeight(i,raw.value[i]);
-            input.signals[i]=(i==BlinkL||i==BlinkR)?blinkResponse(v,profile.blinkPercent()):v;
+            input.signals[i]=(i==BlinkL||i==BlinkR)?blinkResponse(v,values[GainBlink]):v;
         }
         const auto& units=separate?legacy:raw;
         for(const auto& b:config.signals)if(int(b.channel)>=begin&&int(b.channel)<end){
@@ -98,6 +99,6 @@ inline void automaticSignals(RawFace& raw,const RawFace* original,const Profile&
     deriveSignals(raw,input.signals);
     normalize(BrowSurpL,SignalCount);
     input.available=raw.valid;
-    regionalSignals(profile,input,config,w);
+    regionalSignals(values,input,config,w);
 }
 }

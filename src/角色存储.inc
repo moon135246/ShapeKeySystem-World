@@ -63,14 +63,6 @@ inline bool owns(const RowSettings& row,const std::string& id){
         (size_t(ch-catalog::ruleBase)>=std::size(catalog::rules)||catalog::rules[ch-catalog::ruleBase].profile!=id))return false;
     return true;
 }
-inline void copyGains(Profile& to,const Profile& from,const std::string& id){
-    auto val=from.blink.find(id);
-    to.setBlink(id,val==from.blink.end()?100:val->second);
-    for(int part=GainBrow;part<GainCount;++part){
-        auto it=from.regional.find({id,part});
-        to.setPercent(id,part,it==from.regional.end()?100:it->second);
-    }
-}
 inline void placeRow(Profile& p,RowId id,const RowSettings& row){
     if(p.rows.contains(id)){
         id.second=65536;
@@ -84,8 +76,7 @@ inline Parts split(const Profile& source){
         parts[shared].selected=source.selected;parts[shared].totals=source.totals;
         parts[shared].mode=source.mode;parts[shared].masters=source.masters;
     }
-    for(auto& [id,v]:source.blink)parts[id].setBlink(id,v);
-    for(auto& [key,v]:source.regional)parts[key.first].setPercent(key.first,key.second,v);
+    for(auto& [id,values]:source.customGains)parts[id].customGains.emplace(id,values);
     // Place stable rows first, then park new collisions within their own file.
     for(bool stable:{true,false})for(auto& [key,row]:source.rows){
         if(row.fileOrdinal.has_value()!=stable)continue;
@@ -98,15 +89,16 @@ struct Document {
     std::string id;
     bool full=false;
     Profile profile;
+    bool role1=false;
 };
-// Every role file explicitly carries all six gains, including resets. Model
-// records reuse the v5 reader, without exposing mode or linked totals.
-inline std::string encode(const std::string& id,const Profile& p,bool full){
+// Keep the local-only file in its original format. A default Role 2 record
+// carries no frozen numbers. Custom records and exports carry all six.
+inline std::string encode(const std::string& id,const Profile& p,bool full,bool role1=false){
     check(known(id),"invalid profile scope");
     std::ostringstream out;
-    out<<"WorldShapeKeys Role 1\nscope "<<id<<" "<<(full?"full":"gains")<<"\n";
+    out<<"WorldShapeKeys Role "<<(role1||id==shared?1:2)<<"\nscope "<<id<<" "<<(full?"full":"gains")<<"\n";
     if(id==shared){
-        check(full&&p.blink.empty()&&p.regional.empty(),"invalid local profile");
+        check(full&&p.customGains.empty(),"invalid local profile");
         out<<"choices "<<p.selected.size()<<"\n";
         for(auto& [key,name]:p.selected)
             out<<std::quoted(key.first)<<" "<<std::quoted(key.second)<<" "<<name<<"\n";
@@ -121,13 +113,18 @@ inline std::string encode(const std::string& id,const Profile& p,bool full){
         writeProfile(out,p,false);
     }else{
         check(p.totals.empty()&&p.selected.empty()&&p.mode.empty()&&p.masters.empty()&&full==!p.rows.empty(),"invalid sharing scope");
-        for(auto& [name,_]:p.blink)check(name==id,"unexpected blink profile");
-        for(auto& [key,_]:p.regional)check(key.first==id,"unexpected gain profile");
+        for(auto& [name,_]:p.customGains)check(name==id,"unexpected strength profile");
         for(auto& [_,row]:p.rows)check(owns(row,id),"foreign or unsigned mesh");
-        Profile gains;copyGains(gains,p,id);gains.blinkScope=id;
-        for(int i=0;i<GainCount;++i)out<<gainId[i]<<" "<<gains.percent(i)<<"\n";
-        Profile rows;rows.rows=p.rows;
-        writeProfile(out,rows,false);
+        bool custom=p.customGains.contains(id);
+        if(!role1)out<<"strengths "<<(custom?"custom":"default")<<"\n";
+        if(custom||role1){
+            const auto& values=custom?p.customGains.at(id):legacyStrengths;
+            for(int i=0;i<GainCount;++i){
+                checkStrength(id,i,values[i]);
+                out<<gainId[i]<<" "<<values[i]<<"\n";
+            }
+        }
+        writeProfile(out,p,false);
     }
     check(bool(out),"profile serialization failed");
     return seal(out.str());
@@ -135,14 +132,21 @@ inline std::string encode(const std::string& id,const Profile& p,bool full){
 inline Document decode(const std::string& bytes){
     std::istringstream f(unseal(bytes));
     Document doc;std::string tag,field,type;
-    check(std::getline(f,tag)&&tag=="WorldShapeKeys Role 1"&&f>>field>>doc.id>>type&&field=="scope"&&
+    check(bool(std::getline(f,tag)),"missing role header");
+    doc.role1=tag=="WorldShapeKeys Role 1";
+    check((doc.role1||tag=="WorldShapeKeys Role 2")&&f>>field>>doc.id>>type&&field=="scope"&&
           known(doc.id)&&(type=="full"||type=="gains"),"invalid role header");
     doc.full=type=="full";
     Profile gains;
-    if(doc.id!=shared)for(int i=0;i<GainCount;++i){
-        int v{};
-        check(f>>tag>>v&&tag==gainId[i],"missing strength");
-        gains.setPercent(doc.id,i,v);
+    if(doc.id!=shared){
+        std::string source="custom";
+        if(!doc.role1)check(f>>tag>>source&&tag=="strengths"&&(source=="custom"||source=="default"),
+                           "invalid strength source");
+        if(source=="custom")for(int i=0;i<GainCount;++i){
+            int v{};
+            check(f>>tag>>v&&tag==gainId[i],"missing strength");
+            gains.setPercent(doc.id,i,v);
+        }
     }
     if(doc.id==shared){
         size_t count{};
@@ -169,12 +173,12 @@ inline Document decode(const std::string& bytes){
     std::ostringstream rows;rows<<"WorldShapeKeys 5\n"<<f.rdbuf();
     std::istringstream input(rows.str());
     doc.profile=parseProfile(input);
-    check(doc.profile.blink.empty()&&doc.profile.regional.empty(),"unexpected strength");
-    if(doc.id!=shared)copyGains(doc.profile,gains,doc.id);
+    check(doc.profile.customGains.empty(),"unexpected strength");
+    if(doc.id!=shared)doc.profile.customGains=std::move(gains.customGains);
     else{doc.profile.selected=std::move(gains.selected);doc.profile.totals=std::move(gains.totals);}
     // Reject duplicate fields, extra records, unsupported syntax and lossy
     // conversions (including a retired rule silently skipped by the v1 reader).
-    check(encode(doc.id,doc.profile,doc.full)==bytes,"noncanonical role file");
+    check(encode(doc.id,doc.profile,doc.full,doc.role1)==bytes,"noncanonical role file");
     return doc;
 }
 inline std::string packed(const std::string& id,const Profile& p){
@@ -188,7 +192,10 @@ inline Profile combine(const Files& files){
         auto doc=decode(bytes);
         check(id==doc.id,"profile filename does not match scope");
         if(id==shared){p.totals=std::move(doc.profile.totals);p.selected=doc.profile.selected;p.mode=doc.profile.mode;p.masters=doc.profile.masters;}
-        else copyGains(p,doc.profile,id);
+        // Only automatic loading of an old local file infers defaults.
+        // A deliberate import must reproduce even an all-100 sharing file.
+        else if(!doc.role1||doc.profile.strengths(id)!=legacyStrengths)
+            p.customGains.merge(doc.profile.customGains);
         for(auto& [key,row]:doc.profile.rows){
             row.localOnly=id==shared;row.fileOrdinal=key.second;
             placeRow(p,key,row);
@@ -282,6 +289,14 @@ inline void transact(const Path& dir,const Files& before,const Files& after,cons
     if(batch.empty()&&report.empty())return;
     std::filesystem::create_directories(dir);
     check(scan(dir)==before,"profiles changed before save");
+    // Upgrade a Role 1 file only on its first real edit. Preserve the original
+    // outside the transaction so rollback is possible even after completion.
+    for(auto& [id,c]:batch)if(id!=shared&&c.before.starts_with("WorldShapeKeys Role 1\n")){
+        auto backup=file(dir,id);
+        backup+=L".role1-"+std::to_wstring(checksum(c.before))+L".bak";
+        if(!std::filesystem::exists(backup))publish(backup,c.before);
+        check(read(backup)==c.before,"old role backup mismatch");
+    }
     publish(dir/pending,journal(batch,report));
     recover(dir);
     check(scan(dir)==after,"profiles changed during save");
@@ -441,7 +456,7 @@ inline Document share(const Profile& active,const Outfit& outfit,bool full){
     auto& id=active.blinkScope;
     check(known(id)&&id!=shared&&!outfit.rows.empty(),"no active role");
     Document doc{id,full};
-    copyGains(doc.profile,active,id);
+    doc.profile.customGains.emplace(id,active.strengths(id));
     if(full){
         check(catalog::templateIndex(id)>=0,"mixed and custom profiles share strengths only");
         for(auto& row:outfit.rows){
@@ -459,7 +474,7 @@ inline Document share(const Profile& active,const Outfit& outfit,bool full){
 inline Profile preview(const Profile& edits,const Profile& active,const Outfit& outfit,const Document& doc){
     check(doc.id==active.blinkScope&&doc.id!=shared&&known(doc.id)&&!outfit.rows.empty(),"wrong profile");
     auto result=edits;
-    copyGains(result,doc.profile,doc.id);
+    result.customGains[doc.id]=doc.profile.strengths(doc.id);
     if(!doc.full){check(doc.profile.rows.empty(),"unexpected mesh");return result;}
     check(catalog::templateIndex(doc.id)>=0&&!doc.profile.rows.empty(),"unowned role");
     alignRows(result,outfit);

@@ -1005,16 +1005,17 @@ void blinkTest(const fs::path& out){
     check(blinkResponse(.476f,300)==1&&blinkResponse(.581f,300)==1,"full blink");
     check(blinkResponse(.39259f,425)==1&&blinkResponse(.2f,blinkMax)==.2f,"asymmetric weak blink");
     const auto file=out/L"blink-profile.txt";
-    Profile p;
-    p.setBlink("mmd",300);p.setBlink("shinano",70);
+    // The old blink-only file has implicit 100s for all five other parts.
+    std::istringstream v3("WorldShapeKeys 3\nblink \"mmd\" 300\nblink \"shinano\" 70\n");
+    auto p=parseProfile(v3);
     saveProfile(p,file);auto loaded=readProfile(file);
-    check(loaded.blink==p.blink&&loaded.blinkPercent()==100,"blink persistence and scope");
+    check(loaded.customGains==p.customGains&&loaded.blinkPercent()==100,"blink persistence and scope");
     loaded.blinkScope="mmd";check(loaded.blinkPercent()==300,"active adjustment");
     loaded.setBlink("mmd",100);check(loaded.blinkPercent()==100,"blink reset");
     loaded.blinkScope="shinano";check(loaded.blinkPercent()==70,"other role");
     loaded.setBlink("shinano",100);saveProfile(loaded,file);
     std::string line;std::ifstream saved(file);std::getline(saved,line);
-    check(line=="WorldShapeKeys 2"&&readProfile(file).blink.empty(),"legacy save after reset");saved.close();
+    check(line=="WorldShapeKeys 2"&&readProfile(file).customGains.empty(),"legacy save after reset");saved.close();
     for(auto value:{"49","451","nan"}){
         std::ofstream(file)<<"WorldShapeKeys 3\nblink \"mmd\" "<<value<<"\n";
         bool failed=false;try{readProfile(file);}catch(const std::exception&){failed=true;}

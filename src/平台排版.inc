@@ -83,8 +83,9 @@ void arrangeControls(){
     place(PrevHunter,right-146,y+5,69,24);place(NextHunter,right-69,y+5,69,24);
     if(!diagnostic){
         combo(GainBox,15,y+95,117);place(BlinkLabel,139,y+96,47,26);
-        place(BlinkScale,188,y+96,right-472,25);
-        place(BlinkPeak,right-278,y+96,172,26);place(BlinkDefault,right-101,y+95,101,27);
+        place(BlinkScale,188,y+96,right-512,25);
+        place(BlinkPeak,right-317,y+96,128,26);
+        place(BlinkDefault,right-182,y+95,74,27);place(ResetGains,right-101,y+95,101,27);
         place(PanelLight,67,y+133,46,25);place(PanelDark,113,y+133,46,25);
         place(MirrorLight,233,y+133,46,25);place(MirrorDark,279,y+133,46,25);
         combo(ScaleRange,391,y+132,std::min(149,right-502));

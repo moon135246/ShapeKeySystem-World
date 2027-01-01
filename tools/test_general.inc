@@ -1,10 +1,42 @@
+void strengthDefaultsTest(){
+    constexpr Strengths normal{100,100,100,100,70,50};
+    for(auto& t:catalog::templates){
+        Profile p;p.blinkScope=t.id;
+        check(p.strengths(t.id)==normal&&p.customGains.empty(),"incorrect named defaults");
+        InputPose x;x.mode="auto";x.face=true;x.available.set();Weights w;
+        for(int ch=0;ch<SignalCount;++ch)x.signals[ch]=.2f;
+        x.automatic={{"mouth",Open},{"corner",SmileR}};
+        w={{"mouth",.8f},{"corner",.6f},{"manual",1.3f}};
+        regionalSignals(p.strengths(p.blinkScope),x,{},w);
+        for(int ch=0;ch<SignalCount;++ch){
+            int part=signalRegion(ch);
+            float expected=part==GainMouth?.14f:part==GainCorner?.1f:.2f;
+            check(std::abs(x.signals[ch]-expected)<1.e-6f,"wrong regional default multiplier");
+        }
+        check(std::abs(w.at("mouth")-.56f)<1.e-6f&&std::abs(w.at("corner")-.3f)<1.e-6f&&w.at("manual")==1.3f,
+              "inherited auto or manual changed");
+        RawFace raw;raw.set(Open,1.3f);raw.set(SmileL,.4f);raw.set(BlinkR,.5f);
+        auto reference=raw;Profile old;old.blinkScope=t.id;old.customGains.emplace(t.id,legacyStrengths);
+        InputPose plain,scaled;Weights unused;
+        automaticSignals(raw,nullptr,p,{},scaled,unused);automaticSignals(reference,nullptr,old,{},plain,unused);
+        check(plain.signals[Open]>0&&plain.signals[SmileL]>0&&scaled.signals[BlinkR]==plain.signals[BlinkR]&&
+              std::abs(scaled.signals[Open]-.7f*plain.signals[Open])<1.e-6f&&
+              std::abs(scaled.signals[SmileL]-.5f*plain.signals[SmileL])<1.e-6f,"automatic gains must apply once");
+        p.setBlink(t.id,140);
+        check(p.customGains.at(t.id)==Strengths{140,100,100,100,70,50},"first edit used obsolete defaults");
+        p.resetStrengths(t.id);check(p.strengths(t.id)==normal&&p.customGains.empty(),"reset failed");
+    }
+    for(auto id:{"@mixed","@custom",""})check(defaultStrengths(id)==legacyStrengths,"unnamed defaults changed");
+    std::cout<<"PASS 19 named defaults, automatic mouth 70%, corners 50%, first edit, inherited signals, mixed/custom and manual isolation\n";
+}
 void regionalTest(const fs::path& out){
+    strengthDefaultsTest();
     Profile p;p.blinkScope="shinano";p.setBlink("shinano",150);
     for(int i=GainBrow;i<GainCount;++i)p.setPercent("shinano",i,50);
     p.setPercent("mizuki",GainGaze,200);
     p.masters[{"demo","linked"}]=0.f;
     auto path=out/"regional.txt";saveProfile(p,path);
-    auto saved=readProfile(path);check(saved.masters==p.masters&&saved.blink==p.blink&&saved.regional==p.regional,"gain save");
+    auto saved=readProfile(path);check(saved.masters==p.masters&&saved.customGains==p.customGains,"gain save");
     saved.blinkScope="mizuki";check(saved.percent(GainBrow)==100&&saved.percent(GainGaze)==200,"role isolation");
     auto bad=[&](int i,int x){try{p.setPercent("shinano",i,x);return false;}catch(...){return true;}};
     check(bad(GainCount,50)&&bad(GainGaze,-1)&&bad(GainCorner,201),"gain bounds");
@@ -13,16 +45,17 @@ void regionalTest(const fs::path& out){
     v[BlinkL]=.6f;v[ShutL]=.33f;v[JoyL]=.3f;
     v[BrowUpL]=v[EyeWideR]=v[SmileL]=v[Open]=.8f;
     v[GazeUp]=v[EyePitchPosL]=.4f;v[PuffR]=.8f;
-    regionalSignals(p,x,{},w);
+    regionalSignals(p.strengths(p.blinkScope),x,{},w);
     check(v[BlinkL]==.6f&&v[BlinkR]==0&&v[JoyL]==.15f&&std::abs(v[ShutL]-.465f)<.0001f,"gain closure");
     check(v[BrowUpL]==.4f&&v[EyeWideR]==.4f&&v[SmileL]==.4f&&v[Open]==.4f&&v[PuffR]==.8f,"regions");
     check(v[GazeUp]==.2f&&v[EyePitchPosL]==.2f,"paired gaze");
-    v[GazeUp]=v[EyePitchPosL]=.4f;regionalSignals(saved,x,{},w);
+    v[GazeUp]=v[EyePitchPosL]=.4f;regionalSignals(saved.strengths(saved.blinkScope),x,{},w);
     check(v[GazeUp]==gazeLimit&&v[EyePitchPosL]==gazeLimit,"gain cap");
     RowSettings row;row.bindings["open"]=Open;row.manual["open"]=0;
     check(resolvePose(x,&row,{}).weights.at("open")==0,"manual priority");
     for(int i=GainBrow;i<GainCount;i++)p.setPercent("shinano",i,100);
-    check(p.regional.size()==1,"reset independent");
+    check(p.strengths("shinano")==Strengths{150,100,100,100,100,100}&&
+          p.strengths("mizuki")[GainGaze]==200,"reset independent");
     for(auto& t:catalog::templates){
         Profile a;a.blinkScope=t.id;
         RawFace raw;raw.set(BlinkL,.45f);raw.set(Open,1.3f);raw.set(BrowUpL,.55f);raw.set(SmileL,.4f);

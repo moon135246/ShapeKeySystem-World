@@ -44,6 +44,22 @@ inline float blinkResponse(float v,int percent){
 enum GainPart {GainBlink,GainBrow,GainEye,GainGaze,GainMouth,GainCorner,GainCount};
 inline constexpr const char* gainId[]={"blink","brow","eye","gaze","mouth","corner"};
 inline constexpr int gainMax=200;
+using Strengths=std::array<int,GainCount>;
+// Missing fields in old profiles always mean 100, even when defaults change.
+inline constexpr Strengths legacyStrengths{100,100,100,100,100,100};
+inline constexpr auto roleStrengths=[]{
+    std::array<Strengths,std::size(catalog::templates)> values{};
+    for(auto& s:values)s={100,100,100,100,70,50};
+    return values;
+}();
+inline const Strengths& defaultStrengths(std::string_view id){
+    const int index=catalog::templateIndex(id);
+    return index<0?legacyStrengths:roleStrengths[index]; // Mixed, custom and unassigned.
+}
+inline void checkStrength(std::string_view id,int part,int value){
+    check((id=="@custom"||id=="@mixed"||catalog::templateIndex(id)>=0)&&part>=0&&part<GainCount&&
+          (part==GainBlink?value>=blinkMin&&value<=blinkMax:value>=0&&value<=gainMax),"invalid strength");
+}
 struct Profile {
     std::string mode; // empty follows control.txt
     std::map<RowId,RowSettings> rows;
@@ -59,29 +75,22 @@ struct Profile {
     };
     using Total=std::pair<linked::Id,MasterTarget>;
     std::map<Total,float> totals; // New totals are local to the verified group.
-    std::map<std::string,int> blink;
-    std::map<std::pair<std::string,int>,int> regional;
-    int percent(int part)const{
-        if(part==GainBlink)return blinkPercent();
-        auto it=regional.find({blinkScope,part});
-        return it==regional.end()?100:it->second;
-    }
-    void setPercent(const std::string& scope,int part,int value){
-        if(part==GainBlink){setBlink(scope,value);return;}
-        check((scope=="@custom"||scope=="@mixed"||catalog::templateIndex(scope)>=0)&&
-              part>GainBlink&&part<GainCount&&value>=0&&value<=gainMax,"invalid regional adjustment");
-        if(value==100)regional.erase({scope,part});else regional[{scope,part}]=value;
-    }
+    // A single edit freezes the entire role. Even six explicit 100s must
+    // survive saves. Only Reset all returns the role to following defaults.
+    std::map<std::string,Strengths> customGains;
     std::string blinkScope; // Resolved per outfit, not serialized.
-    int blinkPercent()const{
-        auto it=blink.find(blinkScope);
-        return it==blink.end()?100:it->second;
+    const Strengths& strengths(const std::string& scope)const{
+        auto it=customGains.find(scope);
+        return it==customGains.end()?defaultStrengths(scope):it->second;
     }
-    void setBlink(const std::string& scope,int value){
-        check((scope=="@custom"||scope=="@mixed"||catalog::templateIndex(scope)>=0)
-              &&value>=blinkMin&&value<=blinkMax,"invalid blink adjustment");
-        if(value==100)blink.erase(scope);else blink[scope]=value;
+    int percent(int part)const{return strengths(blinkScope).at(part);}
+    int blinkPercent()const{return percent(GainBlink);}
+    void setPercent(const std::string& scope,int part,int value){
+        checkStrength(scope,part,value);
+        customGains.try_emplace(scope,defaultStrengths(scope)).first->second[part]=value;
     }
+    void setBlink(const std::string& scope,int value){setPercent(scope,GainBlink,value);}
+    void resetStrengths(const std::string& scope){customGains.erase(scope);}
 };
 inline bool panelMode(const std::string& mode){
     return mode.empty()||mode=="auto"||mode=="manual"||mode=="play"||mode=="motion"||mode=="off";
@@ -89,6 +98,10 @@ inline bool panelMode(const std::string& mode){
 inline bool retiredProfile(std::string_view id){return id=="re9_minimal"||id=="re9_mmd";}
 inline Profile parseProfile(std::istream& f){
     Profile result;
+    auto oldGain=[&](const std::string& id,int part,int value){
+        checkStrength(id,part,value);
+        result.customGains.try_emplace(id,legacyStrengths).first->second[part]=value;
+    };
     std::string line;
     check(bool(std::getline(f,line)),"empty profile");
     if(!line.empty()&&line.back()=='\r')line.pop_back();
@@ -109,10 +122,10 @@ inline Profile parseProfile(std::istream& f){
             check(line=="WorldShapeKeys 5"&&bool(s>>std::quoted(name)>>part>>v),"invalid gain");
             int i=GainBrow;
             while(i<GainCount&&part!=gainId[i])++i;
-            result.setPercent(name,i,v);
+            oldGain(name,i,v);
         }else if(cmd=="blink"){
             int v{};check(bool(s>>std::quoted(name)>>v),"invalid blink setting");
-            result.setBlink(name,v);
+            oldGain(name,GainBlink,v);
         }else if(cmd=="mesh"){
             RowId id;check(bool(s>>std::quoted(id.first)>>id.second)&&!id.first.empty(),"invalid profile mesh");
             row=&result.rows[id];
@@ -142,7 +155,10 @@ inline Profile parseProfile(std::istream& f){
             row->bindings[name]=ch;
         }else throw std::runtime_error("invalid profile line");
     }
-    check(f.eof()&&!f.bad(),"profile read failed");return result;
+    check(f.eof()&&!f.bad(),"profile read failed");
+    // Classify once, after all fields (including repeated assignments) have resolved.
+    std::erase_if(result.customGains,[](const auto& item){return item.second==legacyStrengths;});
+    return result;
 }
 inline Profile readProfile(const std::filesystem::path& path){
     if(!std::filesystem::exists(path))return {};
@@ -153,12 +169,22 @@ inline bool storedRow(const RowSettings& row){
 }
 inline void writeProfile(std::ostream& f,const Profile& profile,bool legacy=true,bool includeEmpty=false){
     f<<std::setprecision(std::numeric_limits<float>::max_digits10);
-    if(legacy)f<<"WorldShapeKeys "<<(!profile.regional.empty()?5:!profile.masters.empty()?4:profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
+    if(legacy){
+        int version=profile.masters.empty()?2:4;
+        for(auto& [_,values]:profile.customGains){
+            if(values[GainBlink]!=100)version=std::max(version,3);
+            for(int i=GainBrow;i<GainCount;++i)if(values[i]!=100)version=5;
+        }
+        f<<"WorldShapeKeys "<<version<<"\nmode "<<std::quoted(profile.mode)<<"\n";
+    }
     for(auto& [id,v]:profile.masters)
         f<<"linked "<<std::quoted(id.first)<<" "<<std::quoted(id.second)<<" "<<v<<"\n";
-    for(auto& [k,v]:profile.regional)
-        f<<"gain "<<std::quoted(k.first)<<" "<<gainId[k.second]<<" "<<v<<"\n";
-    for(auto& [scope,v]:profile.blink)f<<"blink "<<std::quoted(scope)<<" "<<v<<"\n";
+    if(legacy){
+        for(auto& [id,values]:profile.customGains)for(int i=GainBrow;i<GainCount;++i)
+            if(values[i]!=100)f<<"gain "<<std::quoted(id)<<" "<<gainId[i]<<" "<<values[i]<<"\n";
+        for(auto& [id,values]:profile.customGains)if(values[GainBlink]!=100)
+            f<<"blink "<<std::quoted(id)<<" "<<values[GainBlink]<<"\n";
+    }
     for(const auto& [id,row]:profile.rows){
         if(!storedRow(row)&&legacy&&!includeEmpty)continue;
         f<<"mesh "<<std::quoted(id.first)<<" "<<id.second<<"\n";

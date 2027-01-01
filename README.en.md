@@ -8,7 +8,7 @@ Give your modded character the same blinks, mouth movements, and gaze as your hu
 
 [Install and open](#1-install-and-open-the-plugin) · [Try a blink](#2-try-a-blink) · [FAQ](#4-frequently-asked-questions) · [Mod authors](#for-mod-authors) · [Release history](#release-history)
 
-**In development · Character profiles** Source builds can save separate TXT files, share strengths or current mesh settings, and automatically back up and migrate legacy profiles. The published 1.2.4 download still uses the legacy format. [Panel controls and rollback](发布/User-Guide.en.md#save-and-share-a-character-profile) · [Offline validation](docs/VALIDATION.md)
+**In development · Character profiles** Source builds can save separate TXT files, share strengths or current mesh settings, and automatically back up and migrate legacy profiles. The 19 named profiles start at 70% mouth and 50% lip corners. If any old strength differs from 100%, the entire set of six stays intact. **Reset all gains** affects only the current profile. The published 1.2.4 download still uses the legacy format. [Panel controls and rollback](发布/User-Guide.en.md#save-and-share-a-character-profile) · [Offline validation](docs/VALIDATION.md)
 
 **New in 1.2.4 · Share your preferred slider scale with AVM** Choose a scale in **Expression → Advanced → Range** or **Shape keys → More → Preferred scale** in a compatible version of Armor Variant Manager (AVM). When AVM shows **Synced with SKS**, either panel updates the other. The current weight stays the same. [How to use it](发布/User-Guide.en.md#share-a-scale-with-avm)
 

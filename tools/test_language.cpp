@@ -153,9 +153,18 @@ void run(std::wstring_view first){
         check(skin::appearance.weightRange()==mode&&range(-1)==mode,"range selection");
     };
     auto ticks=[](HWND bar){return SendMessageW(bar,TBM_GETRANGEMAX,0,0);};
+    auto chooseGain=[](int part){
+        select(GainBox,part);
+        SendMessageW(wnd,WM_COMMAND,MAKEWPARAM(GainBox,CBN_SELCHANGE),LPARAM(h(GainBox)));
+    };
+    auto slideGain=[](int percent){
+        SendMessageW(h(BlinkScale),TBM_SETPOS,TRUE,percent);
+        SendMessageW(wnd,WM_HSCROLL,TB_ENDTRACK,LPARAM(h(BlinkScale)));
+    };
     auto checkRangeText=[]{
         check(visible(RoleFile)&&visible(RoleImport)&&visible(RoleExport)&&visible(Save),"missing profile controls");
-        check(label(h(RoleFile))==L"profiles/arkit.txt"&&
+        check(label(h(RoleFile)).starts_with(L"profiles/arkit.txt")&&visible(ResetGains)&&
+              label(h(ResetGains))==(lang::english()?L"Reset all gains":L"恢复全部强度")&&
               label(h(RoleExport))==(lang::english()?L"Export profile":L"导出角色方案")&&
               label(h(RoleImport))==(lang::english()?L"Import profile":L"导入角色方案"),"profile translations");
         RECT client{};GetClientRect(wnd,&client);LONG right=0;
@@ -167,6 +176,22 @@ void run(std::wstring_view first){
             check(box.left>=right&&box.bottom<=client.bottom&&box.right<=client.right&&
                   box.right-box.left>=size.cx+px(id==Save?20:5),"profile control clipped");
             right=box.right;
+        }
+        right=0;
+        for(int id:{GainBox,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,ResetGains}){
+            auto item=h(id);RECT box{};GetWindowRect(item,&box);MapWindowPoints(nullptr,wnd,(POINT*)&box,2);
+            check(box.left>=right&&box.right<=client.right&&box.bottom<=client.bottom,"gain controls overlap");
+            right=box.right;
+            if(id==GainBox||id==BlinkScale)continue;
+            auto dc=GetDC(item);auto old=SelectObject(dc,font);
+            auto text=label(item);
+            if(id==BlinkPeak)text=std::wstring(L"峰值 左"_ui)+L"100%"+L" 右"_ui+L"100%";
+            SIZE size{};GetTextExtentPoint32W(dc,text.data(),int(text.size()),&size);
+            SelectObject(dc,old);ReleaseDC(item,dc);
+            if(size.cx+px(4)>box.right-box.left){
+                std::cerr<<"gain control "<<id<<" text "<<size.cx<<" available "<<box.right-box.left<<" at "<<dpi<<" DPI\n";
+                check(false,"gain control clipped");
+            }
         }
         auto box=h(ScaleRange);
         RECT rc{};GetClientRect(box,&rc);
@@ -189,7 +214,10 @@ void run(std::wstring_view first){
     clickButton(Advanced);
     check(visible(ScaleRange)&&sel(ScaleRange)==0&&SendMessageW(h(ScaleRange),CB_GETCOUNT,0,0)==3,"advanced ranges");
     if(first.empty()){
-        checkRangeText();snapshot(L"advanced-zh.png");
+        checkRangeText();chooseGain(GainMouth);
+        check(label(h(BlinkPeak))==L"默认 70%"&&label(h(BlinkLabel))==L"70%"&&!IsWindowEnabled(h(BlinkDefault))&&
+              !IsWindowEnabled(h(ResetGains))&&!state.dirty&&state.onDisk.empty(),"fresh mouth UI");
+        snapshot(L"advanced-zh.png");chooseGain(GainBlink);
         dialogs::path=(home.parent_path()/("share-"+std::to_string(GetTickCount64())+".txt")).wstring();
         clickButton(RoleExport);
         auto gainsBytes=roles::read(dialogs::path);
@@ -219,7 +247,25 @@ void run(std::wstring_view first){
             clickButton(Save);
             check(!state.dirty&&state.onDisk.size()==1&&state.onDisk.contains("arkit"),"save from native panel");
             clickButton(BlinkDefault);clickButton(Save);
-            check(roles::combine(state.onDisk).blink.empty(),"reset from native panel");
+            check(roles::combine(state.onDisk).customGains.at("arkit")[GainBlink]==100&&
+                  IsWindowEnabled(h(ResetGains)),"single reset should keep custom state");
+            chooseGain(GainCorner);slideGain(83);chooseGain(GainMouth);slideGain(100);
+            check(IsWindowEnabled(h(BlinkDefault))&&IsWindowEnabled(h(ResetGains))&&label(h(BlinkLabel))==L"100%"&&
+                  label(h(BlinkPeak))==L"默认 70%"&&label(h(RoleFile)).ends_with(L"自定强度"),"mouth at explicit 100");
+            snapshot(L"strength-custom-zh.png");
+            clickButton(BlinkDefault);
+            check(current->percent(GainMouth)==70&&current->percent(GainCorner)==83&&!IsWindowEnabled(h(BlinkDefault)),
+                  "single reset changed the wrong gains");
+            clickButton(Save);
+            const auto previous=state.onDisk;
+            clickButton(ResetGains);
+            check(state.dirty&&state.onDisk==previous&&current->percent(GainMouth)==70&&current->percent(GainCorner)==50&&
+                  !IsWindowEnabled(h(ResetGains))&&label(h(RoleFile)).ends_with(L"默认强度"),"all reset or premature write");
+            clickButton(Save);
+            Profile restarted;roles::Files disk;roles::load(state.file,disk,restarted);
+            check(restarted.customGains.empty()&&restarted.strengths("arkit")==Strengths{100,100,100,100,70,50}&&
+                  disk.at("arkit").find("strengths default\n")!=std::string::npos,"reset did not survive restart");
+            std::cout<<"PASS default 70/50, explicit 100, single vs all resets, custom marker, save and restart\n";
             std::cout<<"PASS role controls, cancel, preview, stale confirmation, save and reset\n";
         }
         auto revision=state.revision;
@@ -345,7 +391,7 @@ void run(std::wstring_view first){
     bound.select({.3f,.3f},true,.3f);check(bound.scale()==0,"locked key widened");
     chooseRange(0);check(weightSlider.scale()==2&&edited()->manual.at(rangeKey)==10,"range switch clamped weight");
     clickButton(Release);check((!edited()||!edited()->manual.contains(rangeKey))&&weightSlider.scale()==0,"restore follow");
-    clickButton(NetworkView);check(!visible(ScaleRange)&&!visible(RoleImport)&&!visible(RoleExport),"role overlap on diagnostics");clickButton(NetworkView);
+    clickButton(NetworkView);check(!visible(ScaleRange)&&!visible(ResetGains)&&!visible(RoleImport)&&!visible(RoleExport),"role overlap on diagnostics");clickButton(NetworkView);
     clickButton(Advanced);enter(L"1.5");
     check(!visible(ScaleRange)&&weightSlider.scale()==1&&ticks(h(Slider))==3000&&
           skin::appearance.weightRange()==0&&label(h(Value))==L"1.500","local precise expansion");
@@ -376,12 +422,17 @@ void run(std::wstring_view first){
     check(label(h(ClosePanel)).find(L"Ctrl+F11")==0,"alternate binding after language change");
     state.standaloneKey=VK_NEXT;
     caption(ClosePanel,std::wstring(platform::keyLabel(state.standaloneKey))+L"   收起"_ui);
-    checkRangeText();snapshot(L"standalone-en.png");
+    checkRangeText();chooseGain(GainCorner);
+    check(label(h(BlinkPeak))==L"Default 50%"&&label(h(BlinkLabel))==L"50%","English default label");
+    snapshot(L"standalone-en.png");
     check(importSummary(*current,roles::share(*current,*outfit,true)).find(L"will be cleared")!=std::wstring::npos,
           "English import summary");
     dialogs::selection=2;dialogs::reply=IDOK;clickButton(RoleImport);
     check(dialogs::warning.find(L"Keep all bindings")!=std::wstring::npos&&dialogs::filter.starts_with(L"Use file scope")&&
           label(h(Status)).starts_with(L"Imported for preview"),"English strengths-only button import");
+    check(IsWindowEnabled(h(ResetGains)),"explicit import of defaults must stay custom");
+    slideGain(90);snapshot(L"strength-custom-en.png");
+    clickButton(ResetGains);check(current->percent(GainCorner)==50,"English reset all");
     clickButton(PanelDark);
     snapshot(L"standalone-dark.png");
     clickButton(PanelLight);
@@ -534,8 +585,11 @@ void run(std::wstring_view first){
     SetWindowPos(viewport,nullptr,0,0,540,398,SWP_NOZORDER|SWP_NOACTIVATE);
     layoutHub();snapshot(L"hub-small.png");
     clickButton(Advanced);check(sel(ScaleRange)==2,"Hub full range lost");
+    chooseGain(GainMouth);slideGain(85);
     checkRangeText();snapshot(L"hub-small-advanced.png");
     notifyPage(WPH_LANG_ZH);snapshot(L"hub-small-advanced-zh.png");checkRangeText();
+    clickButton(ResetGains);check(current->percent(GainMouth)==70&&
+        current->percent(GainCorner)==50&&!IsWindowEnabled(h(ResetGains)),"Hub reset");
     for(int scale:{96,120,144,168,192}){
         SetWindowPos(viewport,nullptr,0,0,MulDiv(624,scale,96),MulDiv(644,scale,96),SWP_NOZORDER|SWP_NOACTIVATE);
         layoutHub();checkRangeText();

@@ -21,7 +21,7 @@ constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
     PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,Language,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,
-    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,ScaleRange,RoleFile,RoleExport,RoleImport,LastControl=RoleImport,RangeAlert};
+    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,ResetGains,GainBox,ScaleRange,RoleFile,RoleExport,RoleImport,LastControl=RoleImport,RangeAlert};
 platform::Registration registration;
 bool pageEnglish{},pageManaged{};
 const wchar_t* baseCaption[LastControl+1]{};
@@ -427,20 +427,25 @@ void refreshStatus(){
     int region=std::clamp(sel(GainBox),0,int(GainCount)-1);
     const int pct=current->percent(region);
     const bool hasRole=outfit&&!outfit->rows.empty()&&!current->blinkScope.empty();
-    caption(RoleFile,hasRole?L"profiles/"+wide(current->blinkScope)+L".txt":L"—");
+    const auto& defaults=defaultStrengths(current->blinkScope);
+    const bool custom=current->customGains.contains(current->blinkScope);
+    caption(RoleFile,hasRole?L"profiles/"+wide(current->blinkScope)+L".txt  ·  "+
+        (custom?L"自定强度"_ui:L"默认强度"_ui):L"—");
     EnableWindow(h(RoleImport),hasRole&&!failed);
     EnableWindow(h(RoleExport),hasRole&&!failed);
     caption(BlinkLabel,std::to_wstring(pct)+L"%");
     EnableWindow(h(GainBox),hasRole);
     EnableWindow(h(BlinkScale),hasRole);
-    EnableWindow(h(BlinkDefault),hasRole&&pct!=100);
+    EnableWindow(h(BlinkDefault),hasRole&&pct!=defaults[region]);
+    EnableWindow(h(ResetGains),hasRole&&custom);
     if(GetCapture()!=h(BlinkScale)&&SendMessageW(h(BlinkScale),TBM_GETPOS,0,0)!=pct)
         SendMessageW(h(BlinkScale),TBM_SETPOS,TRUE,pct);
     auto peak=[](int side)->std::wstring{
         if(!live.face||!live.available[BlinkL+side])return L"—";
         return std::to_wstring(int(live.blinkPeaks[side]*100+.5f))+L"%";
     };
-    caption(BlinkPeak,region==GainBlink?L"峰值 左"_ui+peak(0)+L" 右"_ui+peak(1):L"自动表情 · 当前方案"_ui);
+    caption(BlinkPeak,region==GainBlink?L"峰值 左"_ui+peak(0)+L" 右"_ui+peak(1):
+            L"默认 "_ui+std::to_wstring(defaults[region])+L"%");
     std::wstring str=live.mode=="auto"?L"等待原生脸部信号"_ui:L"自动表情模式可查看原生信号"_ui;
     if(live.face){
         int ch=-1;
@@ -495,13 +500,13 @@ void syncMode(){
     const auto& active=current->mode;
     for(int i=0;i<6;++i)if(active==modes[i]){select(Mode,i);break;}
 }
-void adjustGain(int value){
+void adjustGain(int value,bool reset=false){
     int part=sel(GainBox);
     if(part<0||part>=GainCount||cancelDrag)return;
     if(!expanded||diagnostic||!current||current->blinkScope.empty()||value==current->percent(part)
        ||!IsWindowEnabled(h(BlinkScale))||value<(part?0:blinkMin)||value>(part?gainMax:blinkMax))return;
     if(edit(false,[&](Profile& p){p.setPercent(current->blinkScope,part,value);})){
-        tell(value==100?L"当前幅度已恢复默认"_ui:L"仅调整当前方案的自动表情，保存后沿用"_ui);
+        tell(reset?L"当前幅度已恢复默认"_ui:L"仅调整当前方案的自动表情，保存后沿用"_ui);
         InvalidateRect(h(BlinkScale),nullptr,FALSE);refreshStatus();
     }
 }
@@ -752,7 +757,17 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             tell(L"已调整滑块范围，当前权重不变"_ui);
         }
         if(id==Release&&ev==BN_CLICKED)release();
-        if(id==BlinkDefault&&ev==BN_CLICKED)adjustGain(100);
+        if((id==BlinkDefault||id==ResetGains)&&ev==BN_CLICKED&&expanded&&!diagnostic&&
+           lp&&reinterpret_cast<HWND>(lp)==h(id)&&IsWindowEnabled(h(id))&&current&&!cancelDrag){
+            const auto scope=current->blinkScope;
+            int part=sel(GainBox);
+            if(id==BlinkDefault){
+                if(part>=0&&part<GainCount)adjustGain(defaultStrengths(scope)[part],true);
+            }else if(edit(false,[&](Profile& p){p.resetStrengths(scope);})){
+                tell(L"当前方案的六项强度已恢复默认，保存后沿用。"_ui);
+                refreshStatus();InvalidateRect(h(BlinkScale),nullptr,FALSE);
+            }
+        }
         if(id==Source&&ev==CBN_SELCHANGE)setBinding();
         if(id==ApplyTemplate&&ev==BN_CLICKED)useTemplate(true);
         if(id>=TabFace&&id<=TabFiles&&ev==BN_CLICKED)showTab(id);
@@ -813,7 +828,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 constexpr bool additionalControl(int id){
     switch(id){
     case RoleFile:case RoleExport:case RoleImport:case Save:case PanelLight:case PanelDark:case MirrorLight:case MirrorDark:
-    case ScaleRange:case GainBox:case BlinkLabel:case BlinkScale:case BlinkPeak:case BlinkDefault:
+    case ScaleRange:case GainBox:case BlinkLabel:case BlinkScale:case BlinkPeak:case BlinkDefault:case ResetGains:
     case SourceLabel:case ModeLabel:case Source:case Mode:case Stats:case Calibrate:case PreviewTongue:
     case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
     default:return false;
@@ -909,11 +924,12 @@ void widgets(bool detailsOnly=false){
     populateAdvanced();
     select(GainBox,GainBlink);
     stat(L"100%",BlinkLabel,137,654,49);
-    child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,BlinkScale,188,649,170,25);
+    child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,BlinkScale,188,649,129,25);
     SendMessageW(h(BlinkScale),TBM_SETRANGE,TRUE,MAKELONG(blinkMin,blinkMax));
     SendMessageW(h(BlinkScale),TBM_SETPAGESIZE,0,10);
     SetWindowSubclass(h(BlinkScale),paintControl,1,0);
-    stat(L"",BlinkPeak,365,654,170);button(BlinkDefault,L"恢复默认",540,648,101,27);
+    stat(L"",BlinkPeak,324,654,128);
+    button(BlinkDefault,L"恢复默认",459,648,74,27);button(ResetGains,L"恢复全部强度",540,648,101,27);
     button(PanelLight,L"主界面浅色",71,684,46,25);button(PanelDark,L"主界面深色",117,684,46,25);
     button(MirrorLight,L"表情镜浅色",237,684,46,25);button(MirrorDark,L"表情镜深色",283,684,46,25);
     stat(L"",RoleFile,19,724,246,24);
@@ -940,7 +956,7 @@ void advancedLayout(bool open){
         if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(644),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         ShowWindow(h(NetworkView),open?SW_SHOWNA:SW_HIDE);
         for(int id:{PrevHunter,NextHunter})ShowWindow(h(id),diagnostic?SW_SHOWNA:SW_HIDE);
-        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,RoleFile,RoleExport,RoleImport,Save,ScaleRange,GainBox,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault})
+        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,RoleFile,RoleExport,RoleImport,Save,ScaleRange,GainBox,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,ResetGains})
             ShowWindow(h(id),open&&!diagnostic?SW_SHOWNA:SW_HIDE);
     }
     caption(Advanced,open?L"收起高级设置"_ui:L"展开高级设置"_ui);

@@ -58,7 +58,12 @@ Tool tabs store combined presets separately from the profiles saved with **Expre
 
 ## Adjust expression strength
 
-Open **Expression → Advanced**. In the strength dropdown, choose **Brows**, **Eye opening** (including squints), **Gaze**, **Mouth**, or **Lip corners**, then move the slider. Each ranges from **0% to 200%** and defaults to **100%**. **Blink** has a separate range of **50% to 450%**. **Reset** restores only the selected control. Click **Save** to apply the settings to other actors using that profile. Each profile stores its own values.
+Open **Expression → Advanced**. In the strength dropdown, choose **Brows**, **Eye opening** (including squints), **Gaze**, **Mouth**, or **Lip corners**, then move the slider. Each ranges from **0% to 200%**. **Blink** ranges from **50% to 450%**. Actors using the same profile share its strengths.
+
+In this development build, the 19 named profiles start at **70% Mouth** and **50% Lip corners**. Blink, brows, eye opening and gaze start at 100%. Mixed and custom profiles still start at 100% for all six controls. The published 1.2.4 build defaults to 100% for all six.
+
+- **Default** or **Custom** next to the filename shows which settings are in use. Editing any strength stores all six together, including values you set to 100%.
+- **Reset** restores only the selected strength. **Reset all gains** restores all six defaults for the current profile. Bindings, manual weights, motion cues, presets and other profiles stay intact. Preview the changes, then click **Save** to keep them.
 
 Reduce **Mouth** for smaller jaw and vowel movements. Reduce **Lip corners** for subtler smiles and frowns. Fine eyelid movements still depend on how far the eyes close. The upward gaze limit still applies.
 
@@ -200,7 +205,7 @@ Automatic expressions work with the mirror closed. You do not need a separate sh
 These steps apply to development builds with **Export profile** and **Import profile**. The published 1.2.4 build still uses one `profiles.txt`.
 
 1. Open **Expression → Advanced** and check the filename at the bottom, such as `profiles/shinano.txt` or `profiles/mizuki.txt`. Click **Save** after editing or resetting a strength. Files are created as needed.
-2. Click **Export profile**. Under file type, choose **Strengths only** (default) or include the bindings, pins, absolute time and tongue cues of verified meshes on the current outfit. Choose a new name outside the settings folder. Send only this TXT file.
+2. Click **Export profile**. Under file type, choose **Strengths only** (default) or include the bindings, pins, absolute time and tongue cues of verified meshes on the current outfit. Both options include the six actual percentages, even when using defaults. Choose a new name outside the settings folder. Send only this TXT file.
 3. Equip the intended outfit and check its profile ID. Click **Import profile** and select the TXT. Choosing **Strengths only** under file type keeps your existing mesh settings even when the file contains bindings. All six strengths are replaced, including values of 100%.
 4. Review the old and new values. A full import replaces settings on matched meshes and clears entries missing from the file. If any model or mesh cannot be verified, the full import stops. Cancel or confirm to preview. Click **Save** to keep the changes. This also saves other pending panel edits.
 
@@ -209,12 +214,14 @@ Actors using the same profile share its six strengths. Mixed and custom outfits 
 ### Automatic migration and rollback
 
 - The first time the plugin reads a version 1–5 `profiles.txt`, it keeps the original and verifies a byte-for-byte copy called `profiles.txt.before-split.bak`. Existing role files take precedence. Keep `profiles/_migration.log` for the conflict report and to prevent old settings from returning after a reset.
+- Each profile is checked separately on upgrade. Missing strengths in `profiles.txt` count as 100%. The same test applies to older `Role 1` files. If any strength differs from 100%, all six stay as they were. For example, a profile with only blink set to 150% keeps both mouth and lip corners at 100%. Older files cannot distinguish untouched settings from six values manually restored to 100%. Both receive the new defaults. To keep all six at 100%, set mouth and lip corners to 100% and save, or import the original `Role 1` file through the panel. Explicit imports keep the exact values as custom settings.
+- Loading an old role file leaves it intact. Before its first rewrite, the plugin verifies a copy named `<id>.txt.role1-<checksum>.bak` alongside it. To return to the earlier development build, close the game, back up your current settings, then restore the old DLL and matching pre-upgrade `profiles/` directory. That build cannot read `Role 2` files.
 - After an interrupted write, keep `profiles/_pending`. Check free space, file locks and permissions, then restart to resume. If loading fails, the plugin blocks saves. Copy the whole settings folder and `runtime.log` before restarting. Close the game before repairing files. Avoid blank replacements. If an older build modified the original, back up both sets separately.
-- To roll back, close the game and back up the entire `profiles/` directory, the original and its backup. Restore the previous DLL and its original `profiles.txt`. If the original changed, copy the migration backup to `profiles.txt`. Older builds see only pre-upgrade settings. To return to this build, restore the new directory with its matching original and backup.
+- To return to the published 1.2.4 build, close the game and back up the entire `profiles/` directory, the original and its backup. Restore the previous DLL and its original `profiles.txt`. If the original changed, copy the migration backup to `profiles.txt`. Older builds see only pre-upgrade settings. To return to this build, restore the new directory with its matching original and backup.
 
 ## Advanced settings and saving
 
-<img src="../docs/images/advanced-en.png" width="690" alt="Development build, offline panel with Export profile, Import profile and Save">
+<img src="../docs/images/advanced-en.png" width="690" alt="Development build, offline panel with lip corner defaults, Reset all gains and Save">
 
 Select a key, open **Advanced**, and choose a movement under **Native signal**. Before clicking **Recalibrate**, let the character settle into a neutral expression with eyes open and mouth closed. Special actions such as sticking out the tongue need their own motion triggers.
 
