@@ -4,13 +4,13 @@
 
 Give your modded character the same blinks, mouth movements, and gaze as your hunter. Shape Key System maps the game's facial movements to shape keys in a compatible model. You can also adjust a single key by hand and watch the result in a separate face mirror.
 
-**Version 1.2.4** · [Download the plugin](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.2.4/ShapeKeySystem-World-v1.2.4.zip) · [Release notes and checksum](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [User guide](发布/User-Guide.en.md)
+**Version 1.3.0** · [Download the plugin](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.3.0/ShapeKeySystem-World-v1.3.0.zip) · [Release notes and checksum](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [User guide](发布/User-Guide.en.md)
 
 [Install and open](#1-install-and-open-the-plugin) · [Try a blink](#2-try-a-blink) · [FAQ](#4-frequently-asked-questions) · [Mod authors](#for-mod-authors) · [Release history](#release-history)
 
-**In development · Character profiles** Source builds can save separate TXT files, share strengths or current mesh settings, and automatically back up and migrate legacy profiles. The 19 named profiles start at 80% mouth and 50% lip corners. If any old strength differs from 100%, the entire set of six stays intact. **Reset all gains** affects only the current profile. The published 1.2.4 download still uses the legacy format. [Panel controls and rollback](发布/User-Guide.en.md#save-and-share-a-character-profile) · [Offline validation](docs/VALIDATION.md)
+**New in 1.3.0 · Character profiles** Save separate TXT files, share strengths or current mesh settings, and import individual profiles. The plugin backs up and migrates legacy settings on first launch. The 19 named profiles start at 80% mouth and 50% lip corners. If any old strength differs from 100%, the entire set of six stays intact. **Reset all gains** affects only the current profile. [Panel controls and rollback](发布/User-Guide.en.md#save-and-share-a-character-profile) · [Offline validation](docs/VALIDATION.md)
 
-**New in 1.2.4 · Share your preferred slider scale with AVM** Choose a scale in **Expression → Advanced → Range** or **Shape keys → More → Preferred scale** in a compatible version of Armor Variant Manager (AVM). When AVM shows **Synced with SKS**, either panel updates the other. The current weight stays the same. [How to use it](发布/User-Guide.en.md#share-a-scale-with-avm)
+**Share your preferred slider scale with AVM** Choose a scale in **Expression → Advanced → Range** or **Shape keys → More → Preferred scale** in a compatible version of Armor Variant Manager (AVM). When AVM shows **Synced with SKS**, either panel updates the other. The current weight stays the same. [How to use it](发布/User-Guide.en.md#share-a-scale-with-avm)
 
 **Extended shape key range** Sliders default to 0–1. When a MOD3 initial value or typed weight falls outside the selected range, only that slider widens temporarily. Custom limits set by the author still apply. Choose **Expression → Advanced → Range** to keep −1 to 2 or −10 to 10 across sliders. Group strength, rules and animations also accept negative values and values above 1. The first manual edit outside 0–1 shows a notice once per game session. If a wider eye still has a gap at full closure, automatic blinks can extend up to 1.5. Other automatic expressions keep their existing limits. Existing models work without re-export. [Preview and save](发布/User-Guide.en.md#extended-shape-key-range)
 
@@ -26,7 +26,7 @@ Give your modded character the same blinks, mouth movements, and gaze as your hu
 
 **Editable starting weights** The plugin respects the model author's starting values. Even if Armor Variant Manager sets a key to 1, you can move it to 0 or a fractional value on the **Expression** tab. Set a new value in Armor Variant Manager to give it control again.
 
-**Vertex buffer compatibility** If an older version keeps showing **Retry** for a piece of gear and the log says `unsupported vertex heap`, update to 1.2.4. You can use the same mod across GPUs. [Tested configurations (Chinese)](docs/VALIDATION.md)
+**Vertex buffer compatibility** If an older version keeps showing **Retry** for a piece of gear and the log says `unsupported vertex heap`, update to 1.3.0. You can use the same mod across GPUs. [Tested configurations (Chinese)](docs/VALIDATION.md)
 
 **Separate face models** Outfits with their own faces, such as Claire or Ryu, can carry shape keys in the face MOD3. The panel lists **Face** and **Head** separately. The plugin calibrates each eye independently. [Model requirements](#separate-face-models)
 
@@ -42,7 +42,7 @@ Use **Sculpt** to choose an actor, search by original name, Chinese translation,
 
 **Requirements** Windows x64, the Steam edition of Monster Hunter: World / Iceborne 15.23.00 (build 421810), and Stracker's Loader with its prerequisites.
 
-> **You need a compatible appearance mod.** Version 1.2.4 reads MHWKEYS v1 models. For normals that change with expressions, the author needs to supply a [MHWKEYS v2 model with dynamic normals (Chinese)](docs/MHWKEYS.md). Both the game and the mirror use that data. Appearance mods, the Blender add-on, the face capture bridge, and sample recordings are separate downloads.
+> **You need a compatible appearance mod.** Version 1.3.0 reads MHWKEYS v1 models. For normals that change with expressions, the author needs to supply a [MHWKEYS v2 model with dynamic normals (Chinese)](docs/MHWKEYS.md). Both the game and the mirror use that data. Appearance mods, the Blender add-on, the face capture bridge, and sample recordings are separate downloads.
 
 <p align="center">
   <img src="docs/images/panel-en.png" width="62%" alt="English Expression tab in the Hub with eyeBlinkLeft selected">
@@ -56,7 +56,7 @@ Use **Sculpt** to choose an actor, search by original name, Chinese translation,
 ### 1. Install and open the plugin
 
 1. Install Stracker's Loader and its prerequisites for your game version. The plugin detects the renderer automatically.
-2. Close the game. Extract **ShapeKeySystem-World-v1.2.4.zip** and merge its `nativePC` folder into the folder containing `MonsterHunterWorld.exe`. Check that you now have `nativePC/plugins/WorldShapeKeys.dll`.
+2. Close the game. Extract **ShapeKeySystem-World-v1.3.0.zip** and merge its `nativePC` folder into the folder containing `MonsterHunterWorld.exe`. Check that you now have `nativePC/plugins/WorldShapeKeys.dll`.
 3. Follow the appearance mod author's instructions and equip the required pieces. Watch the face in the save selection preview or after entering a base. With a built-in profile, automatic expressions usually work without opening the panel or saving anything.
 
 | Setup | Open or close the panel |
@@ -106,7 +106,7 @@ The mirror renders each visible mesh separately. **Mixed** means that some meshe
 
 **How do I upgrade or uninstall?**
 
-Close the game, back up settings, profiles and presets, then replace the DLL and bundled documents. Packages omit personal settings. For development builds, keep `profiles/` together with its original file and backup. See [migration and rollback](发布/User-Guide.en.md#automatic-migration-and-rollback) and [linked keys](发布/User-Guide.en.md#link-keys-with-the-same-name).
+Close the game, back up settings, profiles and presets, then replace the DLL and bundled documents. Packages omit personal settings. Keep `profiles.txt` when upgrading from 1.2.4. After migration, keep the original, its backup and the `profiles/` directory together. See [migration and rollback](发布/User-Guide.en.md#automatic-migration-and-rollback) and [linked keys](发布/User-Guide.en.md#link-keys-with-the-same-name).
 
 To disable the plugin, move `nativePC/plugins/WorldShapeKeys.dll` out of the game folder. You can keep the settings directory as a separate backup. See the [user guide](发布/User-Guide.en.md) for configuration, mirror controls, and troubleshooting.
 
@@ -130,6 +130,7 @@ The game continues to skin stock faces without shape keys. The plugin can read t
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| **1.3.0** | 2027-01-02 | Save and share individual profiles, migrate previous settings and reset all six strengths. New mouth and lip corner defaults. |
 | **1.2.4** | 2027-01-01 | Share the preferred slider scale with compatible versions of AVM. |
 | **1.2.3** | 2027-01-01 | Added extended weights, temporary slider expansion and extra blink travel for enlarged eyes. |
 | **1.2.2** | 2026-12-28 | Added adaptive expression correction, reduced repeated work in crowded scenes and restored shape keys on affected World Makeover fallback models. |

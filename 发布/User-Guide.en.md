@@ -8,8 +8,8 @@
 
 ## First launch
 
-1. Check that you have the Steam edition of Monster Hunter: World / Iceborne 15.23.00 (421810). Install the matching version of Stracker's Loader and its prerequisites. Shape Key System 1.2.4 follows the game's DX11 or DX12 setting. Restart the game after changing it.
-2. Close the game. Extract [ShapeKeySystem-World-v1.2.4.zip](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.2.4/ShapeKeySystem-World-v1.2.4.zip) and merge `nativePC` into the folder containing `MonsterHunterWorld.exe`. The plugin should be at `nativePC/plugins/WorldShapeKeys.dll`. The adjacent `WorldShapeKeys/` folder includes the changelog and licenses.
+1. Check that you have the Steam edition of Monster Hunter: World / Iceborne 15.23.00 (421810). Install the matching version of Stracker's Loader and its prerequisites. Shape Key System 1.3.0 follows the game's DX11 or DX12 setting. Restart the game after changing it.
+2. Close the game. Extract [ShapeKeySystem-World-v1.3.0.zip](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.3.0/ShapeKeySystem-World-v1.3.0.zip) and merge `nativePC` into the folder containing `MonsterHunterWorld.exe`. The plugin should be at `nativePC/plugins/WorldShapeKeys.dll`. The adjacent `WorldShapeKeys/` folder includes the changelog and licenses.
 3. Install and equip an outfit or face mod with MHWKEYS v1 or v2. Follow the mod author's instructions for required pieces. The built-in profiles can follow expressions automatically without a configuration file.
 4. **Standalone** users can press **PgDn** (Page Down) with the game in focus to open or close the panel. **World Plugin Hub** users can open the Hub and select **Shape Key System**. In Chinese, look for 形态键系统 or the compact label 形态. The default Hub shortcuts are usually **Home / F9**. Hub 0.3.1 used **F10**. Your Hub settings take precedence. Once connected, the plugin stops listening for PgDn and F8.
 
@@ -21,7 +21,7 @@
 
 Check which renderer your upscaler requires. The plugin package does not include an upscaler, and you can use shape keys without one.
 
-- **MHW DLSS 0.40.0** was tested with DX12. Shape Key System waits for the upscaler's startup checks. This can take about two minutes on some systems. If `check-length code=1414` keeps appearing in the log, check that you installed 1.2.4.
+- **MHW DLSS 0.40.0** was tested with DX12. Shape Key System waits for the upscaler's startup checks. This can take about two minutes on some systems. If `check-length code=1414` keeps appearing in the log, check that you installed 1.3.0.
 - **MHWSS 1.0.2** users seeing repeated `different render device` messages in an older Shape Key System log should update Shape Key System to 1.0.9 or later.
 - If the keys still do not move, include the game version, GPU model, upscaler version, and the current `WorldShapeKeys/runtime.log` in your report. See [test coverage (Chinese)](../docs/VALIDATION.md).
 
@@ -60,9 +60,9 @@ Tool tabs store combined presets separately from the profiles saved with **Expre
 
 Open **Expression → Advanced**. In the strength dropdown, choose **Brows**, **Eye opening** (including squints), **Gaze**, **Mouth**, or **Lip corners**, then move the slider. Each ranges from **0% to 200%**. **Blink** ranges from **50% to 450%**. Actors using the same profile share its strengths.
 
-In this development build, the 19 named profiles start at **80% Mouth** and **50% Lip corners**. Blink, brows, eye opening and gaze start at 100%. Mixed and custom profiles still start at 100% for all six controls. The published 1.2.4 build defaults to 100% for all six.
+Starting in 1.3.0, the 19 named profiles start at **80% Mouth** and **50% Lip corners**. Blink, brows, eye opening and gaze start at 100%. Mixed and custom profiles still start at 100% for all six controls.
 
-- **Default** or **Custom** next to the filename shows which settings are in use. When upgrading from the previous development build, profiles on Default switch to 80% / 50%. Custom or imported 70% / 50% values stay intact. Editing any strength stores all six together, including values you set to 100%.
+- **Default** or **Custom** next to the filename shows which settings are in use. When upgrading from 1.2.4, any strength different from 100% preserves the whole set of six. Custom or imported 70% / 50% values stay intact. Editing any strength stores all six together, including values you set to 100%.
 - **Reset** restores only the selected strength. **Reset all gains** restores all six defaults for the current profile. Bindings, manual weights, motion cues, presets and other profiles stay intact. Preview the changes, then click **Save** to keep them.
 
 Reduce **Mouth** for smaller jaw and vowel movements. Reduce **Lip corners** for subtler smiles and frowns. Fine eyelid movements still depend on how far the eyes close. The upward gaze limit still applies.
@@ -202,7 +202,7 @@ Automatic expressions work with the mirror closed. You do not need a separate sh
 
 ## Save and share a character profile
 
-These steps apply to development builds with **Export profile** and **Import profile**. The published 1.2.4 build still uses one `profiles.txt`.
+Starting in 1.3.0, each profile has its own file. Keep your original `profiles.txt` when upgrading. The plugin backs it up and migrates it on first launch.
 
 1. Open **Expression → Advanced** and check the filename at the bottom, such as `profiles/shinano.txt` or `profiles/mizuki.txt`. Click **Save** after editing or resetting a strength. Files are created as needed.
 2. Click **Export profile**. Under file type, choose **Strengths only** (default) or include the bindings, pins, absolute time and tongue cues of verified meshes on the current outfit. Both options include the six actual percentages, even when using defaults. Choose a new name outside the settings folder. Send only this TXT file.
@@ -217,13 +217,13 @@ If **Select a profile** appears in the profile list, multiple profiles match the
 
 - The first time the plugin reads a version 1–5 `profiles.txt`, it keeps the original and verifies a byte-for-byte copy called `profiles.txt.before-split.bak`. Existing role files take precedence. Keep `profiles/_migration.log` for the conflict report and to prevent old settings from returning after a reset.
 - Each profile is checked separately on upgrade. Missing strengths in `profiles.txt` count as 100%. The same test applies to older `Role 1` files. If any strength differs from 100%, all six stay as they were. For example, a profile with only blink set to 150% keeps both mouth and lip corners at 100%. Older files cannot distinguish untouched settings from six values manually restored to 100%. Both receive the new defaults. To keep all six at 100%, set mouth and lip corners to 100% and save, or import the original `Role 1` file through the panel. Explicit imports keep the exact values as custom settings.
-- Loading an old role file leaves it intact. Before its first rewrite, the plugin verifies a copy named `<id>.txt.role1-<checksum>.bak` alongside it. To return to the earlier development build, close the game, back up your current settings, then restore the old DLL and matching pre-upgrade `profiles/` directory. That build cannot read `Role 2` files.
+- Loading an old role file leaves it intact. Before its first rewrite, the plugin verifies a copy named `<id>.txt.role1-<checksum>.bak` alongside it. To return to the earlier Role 1 test build, close the game, back up your current settings, then restore the old DLL and matching pre-upgrade `profiles/` directory. That build cannot read `Role 2` files.
 - After an interrupted write, keep `profiles/_pending`. Check free space, file locks and permissions, then restart to resume. If loading fails, the plugin blocks saves. Copy the whole settings folder and `runtime.log` before restarting. Close the game before repairing files. Avoid blank replacements. If an older build modified the original, back up both sets separately.
-- To return to the published 1.2.4 build, close the game and back up the entire `profiles/` directory, the original and its backup. Restore the previous DLL and its original `profiles.txt`. If the original changed, copy the migration backup to `profiles.txt`. Older builds see only pre-upgrade settings. To return to this build, restore the new directory with its matching original and backup.
+- To return to version 1.2.4, close the game and back up the entire `profiles/` directory, the original and its backup. Restore the previous DLL and its original `profiles.txt`. If the original changed, copy the migration backup to `profiles.txt`. Older builds see only pre-upgrade settings. To return to 1.3.0, restore the new directory with its matching original and backup.
 
 ## Advanced settings and saving
 
-<img src="../docs/images/advanced-en.png" width="690" alt="Development build, offline panel with lip corner defaults, Reset all gains and Save">
+<img src="../docs/images/advanced-en.png" width="690" alt="Version 1.3.0, offline panel with lip corner defaults, Reset all gains and Save">
 
 Select a key, open **Advanced**, and choose a movement under **Native signal**. Before clicking **Recalibrate**, let the character settle into a neutral expression with eyes open and mouth closed. Special actions such as sticking out the tongue need their own motion triggers.
 
@@ -318,7 +318,7 @@ All paths in this table are relative to `nativePC/plugins/WorldShapeKeys/`. Ther
 
 | Path | Contents |
 | --- | --- |
-| `profiles/<id>.txt` | Per-character settings in the development build |
+| `profiles/<id>.txt` | Per-character settings |
 | `profiles/_shared.txt` | Mode, linked totals, mesh selections and local compatibility records |
 | `profiles.txt` | Original file for first-run migration and rollback |
 | `ui.ini` | Panel and mirror themes, key name display, standalone language and weight slider range |
@@ -327,14 +327,14 @@ All paths in this table are relative to `nativePC/plugins/WorldShapeKeys/`. Ther
 | `user/names/` | Custom Chinese translations for key names |
 | `runtime.log` | Log for the current session. Copy the relevant lines before restarting. |
 
-**A mesh flickers or the face briefly turns black.** Check that you installed 1.2.4. If you can reproduce the issue, record the scene and motion, and save `nativePC/plugins/WorldShapeKeys/runtime.log` before the next launch. The `wmpBusyReuses` counter tracks how often the plugin reused a confirmed expression. It cannot tell you how many frames flickered.
+**A mesh flickers or the face briefly turns black.** Check that you installed 1.3.0. If you can reproduce the issue, record the scene and motion, and save `nativePC/plugins/WorldShapeKeys/runtime.log` before the next launch. The `wmpBusyReuses` counter tracks how often the plugin reused a confirmed expression. It cannot tell you how many frames flickered.
 
 **Expressions stop updating after outfit changes.** Keep the current runtime.log. When several characters share a scene, the plugin reserves space for your hunter. If a piece is still waiting, check `local_keys`, `local_denied` and `pool_waiting`. If you use SharpPluginLoader and keep seeing `check-length code=1414`, include the startup `near_pool` entry and plugin versions in your report.
 
-**The panel keeps showing Retry or 0/0.** Check the installed build and look for `DX11 game swap` or `DX12 game queue` in the log to identify the active renderer. For `unsupported vertex heap` on older versions, update to 1.2.4. The plugin reads the actual vertex buffer type. You can leave the GPU settings and exported model unchanged. If retries continue, note the part and reason shown in the panel, save the current `runtime.log`, and say whether this happened at save selection, while trying on gear, or after entering a base.
+**The panel keeps showing Retry or 0/0.** Check the installed build and look for `DX11 game swap` or `DX12 game queue` in the log to identify the active renderer. For `unsupported vertex heap` on older versions, update to 1.3.0. The plugin reads the actual vertex buffer type. You can leave the GPU settings and exported model unchanged. If retries continue, note the part and reason shown in the panel, save the current `runtime.log`, and say whether this happened at save selection, while trying on gear, or after entering a base.
 
-**The panel will not open.** Look for `World ShapeKeySystem 1.2.4` in the log. If there is no log, check the loader, DLL location, and folder permissions. If you see `registered world.shapekeys`, open the panel through the Hub. For standalone use, check the latest `UI standalone` entry with a shortcut, such as `UI standalone Ctrl+F11 (OptiScaler)`.
+**The panel will not open.** Look for `World ShapeKeySystem 1.3.0` in the log. If there is no log, check the loader, DLL location, and folder permissions. If you see `registered world.shapekeys`, open the panel through the Hub. For standalone use, check the latest `UI standalone` entry with a shortcut, such as `UI standalone Ctrl+F11 (OptiScaler)`.
 
 **The panel opens but the face does not move.** Check the renderer, equipped mod, driver mode, and manual overrides in that order. Then open [Diagnostics](#other-hunters-and-npcs).
 
-**Updating or rolling back.** Close the game and back up the old DLL, settings, presets, and translations. The ZIP leaves personal settings intact. To restore defaults, move the settings files out of the folder while the game is closed. To roll back, restore the previous DLL and its matching settings backup. **Keep the rest of `nativePC` and `plugins` intact.** Other mods share these folders.
+**Updating or rolling back.** Close the game and back up the old DLL, settings, presets, and translations. The ZIP leaves personal settings intact. To restore this profile’s strengths, click **Reset all gains**, then **Save**. For older versions, follow [Automatic migration and rollback](#automatic-migration-and-rollback). **Keep the rest of `nativePC` and `plugins` intact.** Other mods share these folders.
