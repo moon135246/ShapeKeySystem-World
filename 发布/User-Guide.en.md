@@ -211,6 +211,8 @@ These steps apply to development builds with **Export profile** and **Import pro
 
 Actors using the same profile share its six strengths. Mixed and custom outfits use separate `@mixed.txt` and `@custom.txt` files and share strengths only. Linked totals, global mode, unassigned legacy records, UI preferences and combined presets stay local. To install manually, close the game and place the file under its exact ID in `WorldShapeKeys/profiles/` only if that file is absent. Use the panel to import into an existing profile. Keep the file contents and checksum line intact.
 
+If **Select a profile** appears in the profile list, multiple profiles match the same mesh. Choose one manually, check its pinned values and click **Save**. You can still transfer strengths alone. Full imports, full exports and edits to the affected mesh are blocked until you choose a profile.
+
 ### Automatic migration and rollback
 
 - The first time the plugin reads a version 1–5 `profiles.txt`, it keeps the original and verifies a byte-for-byte copy called `profiles.txt.before-split.bak`. Existing role files take precedence. Keep `profiles/_migration.log` for the conflict report and to prevent old settings from returning after a reset.

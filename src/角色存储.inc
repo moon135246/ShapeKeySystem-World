@@ -416,6 +416,28 @@ inline void save(const Path& legacy,Files& files,const Profile& before,const Pro
     transact(dir,files,next);
     files=std::move(next);
 }
+// A default synthesized by outfitDefaults is not a selection when two
+// installed profiles have records for the same mesh. Keep both parked
+// until the player chooses, instead of saving a third, unreachable row.
+struct ChoiceRequired : std::runtime_error {
+    ChoiceRequired():std::runtime_error("select a profile for this mesh first"){}
+};
+inline bool needsChoice(const Profile& active,const EquippedRow& row){
+    if(!row.mesh->relative)return false; // Absolute times follow the selected model.
+    auto choice=active.selected.find({row.id.first,row.signature});
+    if(choice!=active.selected.end()){
+        auto live=active.rows.find(row.id);
+        if(live==active.rows.end()||live->second.character!=choice->second)return true;
+    }
+    for(auto it=active.rows.lower_bound({row.id.first,65536});it!=active.rows.end()&&it->first.first==row.id.first;++it){
+        if(it->second.signature==row.signature&&
+           (choice==active.selected.end()||choice->second==it->second.character))return true;
+    }
+    return false;
+}
+inline bool needsChoice(const Profile& active,const Outfit& outfit){
+    return std::any_of(outfit.rows.begin(),outfit.rows.end(),[&](auto& row){return needsChoice(active,row);});
+}
 // Switching templates on one mesh never converts the old role's manual pins
 // into the new one's. Retain the old record for a later explicit switch back.
 inline void selectRole(Profile& p,const EquippedRow& row,int next,const Control& control,bool automatic){
@@ -424,14 +446,17 @@ inline void selectRole(Profile& p,const EquippedRow& row,int next,const Control&
         // Two independently installed files can both target this same mesh.
         // Resolve only an explicit choice and restore its exact record.
         auto match=p.rows.end();
+        bool competing=p.selected.contains({row.id.first,row.signature});
         for(auto it=p.rows.begin();it!=p.rows.end();++it){
-            if(it->first.first!=row.id.first||it->second.signature!=row.signature||it->second.character!=id)continue;
+            if(it->first.first!=row.id.first||it->second.signature!=row.signature)continue;
+            competing=true;
+            if(it->second.character!=id)continue;
             if(match!=p.rows.end())return;
             match=it;
         }
+        if(competing)p.selected[{row.id.first,row.signature}]=id;
         if(match!=p.rows.end()){
             auto node=p.rows.extract(match);node.key()=row.id;p.rows.insert(std::move(node));
-            p.selected[{row.id.first,row.signature}]=id;
             return;
         }
     }
@@ -459,9 +484,12 @@ inline Document share(const Profile& active,const Outfit& outfit,bool full){
     doc.profile.customGains.emplace(id,active.strengths(id));
     if(full){
         check(catalog::templateIndex(id)>=0,"mixed and custom profiles share strengths only");
+        if(needsChoice(active,outfit))throw ChoiceRequired{};
+        std::set<Profile::Identity> identities;
         for(auto& row:outfit.rows){
             auto it=active.rows.find(row.id);
             if(it==active.rows.end()||!owns(it->second,id)||it->second.signature!=row.signature)continue;
+            check(identities.emplace(row.id.first,row.signature).second,"ambiguous export mesh");
             check(keysFit(it->second,row),"stale key in active profile");
             doc.profile.rows.emplace(row.id,it->second);
         }
@@ -477,6 +505,7 @@ inline Profile preview(const Profile& edits,const Profile& active,const Outfit& 
     result.customGains[doc.id]=doc.profile.strengths(doc.id);
     if(!doc.full){check(doc.profile.rows.empty(),"unexpected mesh");return result;}
     check(catalog::templateIndex(doc.id)>=0&&!doc.profile.rows.empty(),"unowned role");
+    if(needsChoice(active,outfit))throw ChoiceRequired{};
     alignRows(result,outfit);
     alignTimes(result,outfit,doc.id);
     std::set<RowId> matched;

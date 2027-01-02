@@ -268,6 +268,47 @@ void run(std::wstring_view first){
             std::cout<<"PASS default 80/50, explicit 100, single vs all resets, custom marker, save and restart\n";
             std::cout<<"PASS role controls, cancel, preview, stale confirmation, save and reset\n";
         }
+        {
+            const auto saved=state.profile;
+            const auto& row=outfit->rows.front();
+            auto paired=std::make_shared<Profile>(*saved);
+            roles::selectRole(*paired,row,catalog::templateIndex("arkit"),{},false);
+            paired->rows.at(row.id).manual["jawOpen"]=.25f;
+            roles::selectRole(*paired,row,catalog::templateIndex("endfield"),{},false);
+            paired->rows.at(row.id).manual["jawOpen"]=.75f;
+            paired->selected.clear(); // Simulate installing two independent files.
+            state.profile=paired;state.resolve();current=state.effective;
+            refreshCharacters();fillKeys();refreshStatus();
+            check(key()&&roles::needsChoice(*current,row)&&!IsWindowEnabled(h(ApplyTemplate))&&
+                  sel(CharacterBox)==int(outfit->combined.size()),"ambiguous mesh fixture");
+            const auto prior=state.revision;
+            dialogs::warning.clear();dialogs::reply=IDOK;clickButton(RoleImport);
+            check(dialogs::warning.empty()&&label(h(Status)).starts_with(L"同一网格")&&
+                  state.revision==prior&&!state.dirty,"ambiguous import was confirmed");
+            snapshot(L"role-conflict-zh.png");
+            clickButton(Language);clickButton(RoleImport);
+            check(label(h(Status)).starts_with(L"Several profiles")&&
+                  itemText(h(CharacterBox),CB_GETLBTEXTLEN,CB_GETLBTEXT,sel(CharacterBox))==L"Select a profile",
+                  "English conflict prompt");
+            snapshot(L"role-conflict-en.png");
+            clickButton(Language);
+            dialogs::selection=2;clickButton(RoleExport);
+            check(label(h(Status)).starts_with(L"同一网格"),"ambiguous export");
+            tell(L"");changeWeight(.5f,true);
+            check(label(h(Status)).starts_with(L"同一网格")&&state.revision==prior&&
+                  state.profile==paired&&!state.dirty,"ambiguous manual edit");
+            select(CharacterBox,catalog::templateIndex("arkit"));
+            SendMessageW(wnd,WM_COMMAND,MAKEWPARAM(CharacterBox,CBN_SELCHANGE),LPARAM(h(CharacterBox)));
+            check(state.dirty&&IsWindowEnabled(h(ApplyTemplate))&&!roles::needsChoice(*current,row)&&
+                  current->rows.at(row.id).manual.at("jawOpen")==.25f,
+                  "explicit panel selection");
+            dialogs::selection=1;clickButton(RoleImport);
+            check(label(h(Status)).starts_with(L"已导入预览")&&state.profile->rows.size()==2,
+                  "confirmed full import after selection");
+            state.profile=saved;state.resolve();current=state.effective;state.dirty=false;
+            refreshCharacters();fillKeys();refreshStatus();tell(L"");dialogs::reply=IDCANCEL;
+            std::cout<<"PASS native conflict prompt, blocked import/export/edit, explicit selection and import preview\n";
+        }
         auto revision=state.revision;
         externalRange(2);
         check(sel(ScaleRange)==2&&ticks(h(Slider))==20000&&revision==state.revision&&!rangeAlertShown,

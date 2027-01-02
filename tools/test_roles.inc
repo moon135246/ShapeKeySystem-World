@@ -279,6 +279,55 @@ void roleTest(const fs::path& out){
     live=outfitDefaults(back,same,{});
     check(live.blinkScope=="arkit"&&live.rows.at(current).manual.at("jawOpen")==.4375f&&
           live.masters.at(group.id)==.4f,"switch back lost pins");
+    {
+        // Two full files installed without _shared have no local choice yet.
+        auto paired=installed;paired.erase(r::shared);
+        auto old=legacy("two-installed"),home=old.parent_path()/L"profiles";
+        fs::create_directories(home);
+        for(auto& [id,bytes]:paired)r::publish(r::file(home,id),bytes);
+        Profile edits;r::Files disk;r::load(old,disk,edits);
+        auto pose=outfitDefaults(edits,same,{});
+        auto incoming=r::decode(paired.at("endfield"));
+        incoming.profile.rows.at(current).manual["jawOpen"]=.6875f;
+        check(pose.blinkScope=="endfield"&&r::needsChoice(pose,same.rows.front()),"missing ambiguity");
+        rejects([&]{r::preview(edits,pose,same,incoming);},"ambiguous full import");
+        rejects([&]{r::share(pose,same,true);},"exported a guessed mesh");
+        auto duplicate=same;
+        auto repeated=duplicate.rows.front();repeated.id.second=1;
+        duplicate.rows.push_back(repeated);
+        auto ambiguous=outfitDefaults({},duplicate,{});
+        rejects([&]{r::share(ambiguous,duplicate,true);},"exported two indistinguishable meshes");
+        auto gains=r::share(pose,same,false);
+        gains.profile.setBlink("endfield",167);
+        auto trial=r::preview(edits,pose,same,gains);
+        check(trial.strengths("endfield")[GainBlink]==167&&trial.rows.size()==2&&trial.selected.empty()&&
+              r::scan(home)==paired,"strengths changed mesh choices or disk");
+        auto choose=[&](Profile& p,int index){
+            alignRows(p,same);r::selectRole(p,same.rows.front(),index,{},false);
+            return outfitDefaults(p,same,{});
+        };
+        trial=edits;pose=choose(trial,ef);
+        check(!r::needsChoice(pose,same.rows.front())&&pose.rows.at(current).manual.at("jawOpen")==.95f,
+              "explicit choice did not restore parked pin");
+        trial=r::preview(trial,pose,same,incoming);
+        check(outfitDefaults(trial,same,{}).rows.at(current).manual.at("jawOpen")==.6875f,"preview lost imported pin");
+        r::save(old,disk,edits,trial);r::load(old,disk,edits);
+        pose=outfitDefaults(edits,same,{});
+        check(edits.rows.size()==2&&disk.at("arkit")==paired.at("arkit")&&
+              r::decode(disk.at("endfield")).profile.rows.size()==1&&
+              r::share(pose,same,true).profile.rows.at(current).manual.at("jawOpen")==.6875f,
+              "duplicate row or lost pin after restart");
+        check(choose(edits,ar).rows.at(current).manual.at("jawOpen")==.4375f&&
+              choose(edits,ef).rows.at(current).manual.at("jawOpen")==.6875f,"switch lost a pin");
+        // The player can also pick a profile absent from the remaining files.
+        paired.erase("endfield");
+        auto stale=r::combine(paired);
+        stale.selected[{current.first,same.rows.front().signature}]="mizuki";
+        pose=choose(stale,ef);
+        check(stale.selected.begin()->second=="endfield"&&!r::needsChoice(pose,same.rows.front())&&
+              choose(stale,ar).rows.at(current).manual.at("jawOpen")==.4375f,"stale choice blocked new role");
+        std::cout<<"PASS two installed profiles, ambiguity guard, strengths, explicit choice, full import, restart and switch back\n";
+    }
     auto altered=outfit("pl/common","endfield",0,99);
     check(outfitDefaults(back,altered,{}).masters.empty(),"foreign total leaked");
     std::cout<<"PASS same model, ARKit and Endfield, independent bindings, manual pins and linked totals across restarts\n";

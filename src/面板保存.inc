@@ -139,6 +139,8 @@ void transferRole(bool importing){
             roles::publish(target,bytes);
             tell((doc.full?L"分区强度和网格设置"_ui:L"仅分区强度"_ui)+std::wstring(L"  ·  ")+target.filename().wstring());
         }
+    }catch(const roles::ChoiceRequired&){
+        if(owner==wnd&&IsWindow(owner))requestRoleChoice();
     }catch(...){
         if(owner==wnd&&IsWindow(owner))tell(importing?L"导入失败，请核对文件、角色、网格或改选仅强度。"_ui:
             L"导出失败，请在配置目录外使用新文件名或仅导出强度。"_ui);

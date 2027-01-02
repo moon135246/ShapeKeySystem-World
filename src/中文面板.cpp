@@ -176,10 +176,12 @@ void refreshCharacters(){
         }
         add(CharacterBox,line);
     }
-    if(character==-2)add(CharacterBox,L"混合方案 · 分网格跟随"_ui);
-    select(CharacterBox,character==-2?int(outfit->combined.size()):character);
+    const bool pending=roles::needsChoice(*current,*outfit);
+    if(pending)add(CharacterBox,L"多个匹配，请选择方案"_ui);
+    else if(character==-2)add(CharacterBox,L"混合方案 · 分网格跟随"_ui);
+    select(CharacterBox,pending||character==-2?int(outfit->combined.size()):character);
     bool matched=catalog::suggested(outfit->combined,1)>=0;
-    EnableWindow(h(CharacterBox),matched);EnableWindow(h(ApplyTemplate),matched);
+    EnableWindow(h(CharacterBox),matched);EnableWindow(h(ApplyTemplate),matched&&!pending);
 }
 int baseBinding(const std::string& name){
     int result=-1;for(const auto& b:legacy->signals)if(b.name==name)result=int(b.channel);return result;
@@ -476,9 +478,17 @@ void refreshStatus(){
     }
     EnableWindow(h(Calibrate),live.mode=="auto"&&live.face);caption(Stats,str);
 }
+void requestRoleChoice(){tell(L"同一网格匹配多个方案，请先手选角色方案。"_ui);}
 template<class Change> bool edit(bool scoped,Change change){
-    std::lock_guard guard(data->lock);
+    std::unique_lock guard(data->lock);
     if(data->outfit!=outfit||(scoped&&!mesh()))return false;
+    if(scoped){
+        bool ambiguous=false;
+        forSelection([&](const EquippedRow& row,const Key&){
+            if(roles::needsChoice(*data->effective,row))ambiguous=true;
+        });
+        if(ambiguous){guard.unlock();requestRoleChoice();return false;}
+    }
     auto modified=std::make_shared<Profile>(*data->profile);
     if(scoped){
         alignRows(*modified,*outfit);
